@@ -1,6 +1,8 @@
 """Tests for `split`: the model of a formatted text, its length and its division into parts."""
 
-from taaada.split import Block, Run, Style, length, utf16_units
+import pytest
+
+from taaada.split import Block, Run, Style, length, split, utf16_units
 
 
 def paragraph(text: str) -> Block:
@@ -95,3 +97,113 @@ def test_length_uses_the_measure_it_is_given() -> None:
     blocks = [paragraph("😀"), Block("quote", (Run("a"), Run("😀")))]
     assert length(blocks, len) == 1 + 2 + 2
     assert length(blocks, utf16_units) == 2 + 2 + 3
+
+
+def test_a_text_that_fits_is_one_part() -> None:
+    blocks = [paragraph("hello"), paragraph("world")]
+    assert split(blocks, 100, len) == [blocks]
+
+
+def test_a_text_of_exactly_the_limit_is_one_part() -> None:
+    blocks = [paragraph("ab"), paragraph("cd")]
+    assert length(blocks, len) == 6
+    assert split(blocks, 6, len) == [blocks]
+
+
+def test_a_text_one_unit_over_the_limit_is_two_parts() -> None:
+    blocks = [paragraph("ab"), paragraph("cd")]
+    assert split(blocks, 5, len) == [[blocks[0]], [blocks[1]]]
+
+
+def test_the_blank_line_between_blocks_counts_toward_the_limit() -> None:
+    blocks = [paragraph("abc"), paragraph("def")]
+    assert len(split(blocks, 7, len)) == 2
+    assert len(split(blocks, 8, len)) == 1
+
+
+def test_no_blocks_give_no_parts() -> None:
+    assert split([], 10, len) == []
+
+
+def test_a_block_without_text_gives_no_part_of_its_own() -> None:
+    blocks = [Block("paragraph", ()), paragraph("a"), paragraph("")]
+    assert split(blocks, 10, len) == [[blocks[1]]]
+
+
+def test_only_empty_blocks_give_no_parts() -> None:
+    assert split([Block("paragraph", ()), paragraph("")], 10, len) == []
+
+
+def test_parts_are_filled_in_order() -> None:
+    blocks = [paragraph("aaaaa"), paragraph("bbbbbb"), paragraph("c")]
+    assert split(blocks, 8, len) == [[blocks[0]], [blocks[1]], [blocks[2]]]
+
+
+def test_a_block_that_still_fits_goes_into_the_current_part() -> None:
+    blocks = [paragraph("aa"), paragraph("bb"), paragraph("cc"), paragraph("dd")]
+    assert split(blocks, 10, len) == [blocks[:3], blocks[3:]]
+
+
+def test_the_limit_is_measured_with_the_measure_it_is_given() -> None:
+    blocks = [paragraph("😀"), paragraph("😀")]
+    assert split(blocks, 4, len) == [blocks]
+    assert split(blocks, 5, utf16_units) == [[blocks[0]], [blocks[1]]]
+    assert split(blocks, 6, utf16_units) == [blocks]
+
+
+def test_split_leaves_the_blocks_as_they_were() -> None:
+    quote = Block("quote", (Run("q", frozenset({Style.ITALIC}), "https://x.y/"),))
+    code = Block("preformatted", (Run("c"),), "python")
+    assert split([quote, code], 10, len) == [[quote, code]]
+
+
+def test_a_reserve_makes_the_first_part_shorter() -> None:
+    blocks = [paragraph("abc"), paragraph("de")]
+    assert split(blocks, 10, len, 0) == [blocks]
+    assert split(blocks, 10, len, 3) == [blocks]
+    assert split(blocks, 10, len, 4) == [[blocks[0]], [blocks[1]]]
+
+
+def test_a_reserve_leaves_the_first_part_exactly_limit_minus_reserve() -> None:
+    blocks = [paragraph("abcdef"), paragraph("g")]
+    assert split(blocks, 10, len, 4) == [[blocks[0]], [blocks[1]]]
+    assert split(blocks[:1], 10, len, 4) == [blocks[:1]]
+
+
+def test_the_reserve_does_not_shorten_the_later_parts() -> None:
+    blocks = [paragraph("ab"), paragraph("cdefghij")]
+    assert split(blocks, 10, len, 8) == [[blocks[0]], [blocks[1]]]
+
+
+@pytest.mark.parametrize("limit", [0, -1, -100])
+def test_a_limit_below_one_is_an_error(limit: int) -> None:
+    with pytest.raises(ValueError, match="the limit must be at least 1"):
+        split([paragraph("a")], limit, len)
+
+
+@pytest.mark.parametrize("reserve", [10, 11, 1000])
+def test_a_reserve_that_leaves_no_room_is_an_error(reserve: int) -> None:
+    with pytest.raises(ValueError, match="the reserve leaves no room"):
+        split([paragraph("a")], 10, len, reserve)
+
+
+def test_a_reserve_that_leaves_one_unit_is_allowed() -> None:
+    blocks = [paragraph("a"), paragraph("b")]
+    assert split(blocks, 10, len, 9) == [[blocks[0]], [blocks[1]]]
+
+
+def test_a_negative_reserve_is_an_error() -> None:
+    with pytest.raises(ValueError, match="the reserve must not be negative"):
+        split([paragraph("a")], 10, len, -1)
+
+
+def test_the_arguments_are_checked_even_when_there_is_nothing_to_split() -> None:
+    with pytest.raises(ValueError, match="the limit must be at least 1"):
+        split([], 0, len)
+
+
+def test_a_block_longer_than_its_part_is_an_error_until_blocks_can_be_cut() -> None:
+    with pytest.raises(ValueError, match="a block is longer than the limit"):
+        split([paragraph("abcdef")], 5, len)
+    with pytest.raises(ValueError, match="a block is longer than the limit"):
+        split([paragraph("abcde")], 5, len, 1)

@@ -54,3 +54,33 @@ def utf16_units(text: str) -> int:
 def length(blocks: Sequence[Block], measure: Measure) -> int:
     """The length of the blocks put together; formatting is not counted, separators are."""
     return measure(SEPARATOR.join(block.text for block in blocks))
+
+
+def split(
+    blocks: Sequence[Block], limit: int, measure: Measure, reserve: int = 0
+) -> list[list[Block]]:
+    """Cut the blocks into parts that each are at most `limit` long.
+
+    The caller will add `reserve` units to the first part, so that part stays that much
+    shorter. Parts are filled in order; a block that does not fit starts a new part.
+    A limit below 1, a negative reserve or a reserve that leaves no room is a `ValueError`.
+    """
+    if limit < 1:
+        raise ValueError(f"the limit must be at least 1, not {limit}")
+    if reserve < 0:
+        raise ValueError(f"the reserve must not be negative, not {reserve}")
+    if reserve >= limit:
+        raise ValueError(f"the reserve leaves no room: {reserve} of {limit}")
+    parts: list[list[Block]] = [[]]
+    for block in blocks:
+        if not block.text:
+            continue
+        room = limit - reserve if len(parts) == 1 else limit
+        if length([*parts[-1], block], measure) > room:
+            if parts[-1]:
+                parts.append([])
+                room = limit
+            if length([block], measure) > room:
+                raise ValueError(f"a block is longer than the limit: {room}")
+        parts[-1].append(block)
+    return [part for part in parts if part]
