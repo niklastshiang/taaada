@@ -1,0 +1,195 @@
+# Spec: `announce-release`, version 1
+
+Status: proposed, 2026-12-10. Module of [SPEC.md](SPEC.md). Depends on `split` and `telegram`.
+
+## Objective
+
+When the owner publishes a release of one of his projects, it appears in his Telegram channel
+without him doing anything, and the message is detailed enough that the new features are clear
+([intent](docs/intent/0001-taaada.md)). Version 1 is done when Stickler and saeksiboii both
+announce, Stickler first.
+
+It runs in GitHub Actions, in the repository of the project that has the release
+([ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md)). Every published release is
+announced, pre-releases included; nothing is filtered.
+
+## What a reader sees
+
+```text
+Stickler · Release 17                      ← bold, a link to the release page
+
+Stickler is ready for FlatPark, a Flatpak remote that installs the official .deb and
+keeps it up to date (how to install). Nothing changes for an installed Stickler.
+
+Changed                                    ← bold
+• "Check for Updates…" in a Flatpak from a remote says that …
+
+Fixed
+• The .deb unpacked somewhere else than /usr finds its translations and icons.
+
+Full changelog: https://github.com/niklastshiang/stickler/compare/v16...v17
+```
+
+1. The first line is the project's name, a middle dot and the release's name, in bold, linking
+   to the release page. If the release has no name, its tag stands in. A pre-release adds
+   " (pre-release)".
+2. Below it come the whole release notes, in the language they were written in. Nothing is
+   translated, shortened or added.
+3. Notes that do not fit one message become several, in order. Only the first one notifies with
+   sound; the others are silent, so a release is one ping. Parts are not numbered.
+4. A release without notes is announced with the first line alone.
+5. No link preview is shown.
+
+## How the notes become a Telegram message
+
+GitHub's notes are Markdown; Telegram shows only a few kinds of formatting. Taaada does not read
+Markdown itself. It asks GitHub to render the notes (`POST /markdown`, mode `gfm`, with the
+repository as context), which gives exactly the HTML of the release page, and turns that HTML
+into the blocks of `split` with Python's own `html.parser`:
+
+| In the notes | In the channel |
+|---|---|
+| Heading, any level | a bold line |
+| Bold, italic, strikethrough, inline code | the same |
+| Link, also `#12` and `@name` as GitHub links them | a link |
+| Bulleted list | lines starting with `•`, nested ones indented |
+| Numbered list | lines starting with `1.`, `2.`, … |
+| Task list | lines starting with `☐` or `☑` |
+| Code block | a code block, with its language |
+| Quote | a quote |
+| Picture | its alternative text as a link to the picture; without one, "picture" |
+| Table | a code block, one row per line, cells separated by ` | ` |
+| Horizontal rule | a line of `———` |
+| Folded section (`<details>`) | its summary in bold, then its content |
+| Anything else | its text, without formatting |
+
+Text is never dropped: a tag Taaada does not know loses its formatting and keeps its words.
+
+## Interface
+
+**The command.** `taaada announce-release` has two steps, because only one of them needs the
+bot's token:
+
+- `taaada announce-release prepare --repository <owner/name> --tag <tag> --project <name>`
+  reads the release from GitHub, renders and splits it, and writes the parts as JSON. It needs
+  no secret beyond the workflow's own read-only `GITHUB_TOKEN`.
+- `taaada announce-release send --channel <id or @name>` reads that JSON and sends the parts,
+  at least one second apart. It reads the token from the environment variable
+  `TELEGRAM_BOT_TOKEN` and takes it from nowhere else.
+
+**The workflow.** `.github/workflows/announce-release.yml` in Taaada's repository is called from
+a project's repository:
+
+```yaml
+# .github/workflows/announce.yml in Stickler
+on:
+  release:
+    types: [published]
+jobs:
+  announce:
+    uses: niklastshiang/taaada/.github/workflows/announce-release.yml@<full commit sha>
+    with:
+      project: Stickler
+      channel: "@<the channel>"
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+```
+
+It has two jobs. `prepare` has no secret. `send` declares the environment `announce`, which
+holds the token and allows release tags only, and it is the only place the token exists.
+
+**By hand, for tests.** The calling workflow can also be started by hand for an existing tag,
+with another channel. That is how a release is announced on the private test channel without
+publishing anything.
+
+## Behaviour that keeps it safe
+
+1. In the job that holds the token, every piece of code is pinned by a commit SHA or a hash,
+   and no third-party action runs (ADR 0001). GitHub's own actions are pinned by SHA.
+2. Release notes are data. Nothing in them is run, and a link is written only for `http` and
+   `https` addresses.
+3. The token is in no log line, no error and no output of a job. Neither are raw answers of
+   Telegram or GitHub.
+4. `prepare` checks everything before anything is sent: every part is within the limit and
+   renders to valid Telegram HTML. If it cannot, the run fails and nothing reaches the channel.
+5. If sending fails part-way, the run is red and names the part it failed at. Starting the run
+   again sends all parts again; the owner deletes the doubles in the channel by hand.
+6. The workflow asks for `contents: read` and no other permission.
+7. An edited or deleted release changes nothing in the channel.
+
+## Success criteria
+
+Automatic:
+
+- Release 17 of Stickler, as GitHub renders it today (a recorded answer), gives exactly the
+  message shown above, in one part.
+- Each row of the table above has a test from HTML to blocks.
+- Notes of 10,000 characters give three or more parts, each within the limit, with nothing lost
+  (the properties of `split`, through the whole path).
+- Notes that contain `<script>`, a `javascript:` link and Telegram's own tags as text come out
+  as plain text.
+- A release without notes, one without a name, and a pre-release each give the first line as
+  specified.
+- `send` with a stand-in for Telegram: parts in order, the first loud and the rest silent, one
+  second apart on a clock the test controls; a failure at part 2 of 3 stops, exits non-zero and
+  names part 2.
+- A test fails if the token appears in anything `send` prints.
+
+By hand, on the private test channel:
+
+- Release 17 of Stickler, started by hand, looks like the message above in Telegram.
+- A run started from a branch does not get the token and fails without posting. This is the
+  test ADR 0001 asks for.
+- The bot's only right in the channel is posting, and that is enough.
+- What Telegram tells the bot about its own posts (`getUpdates` once, by hand): the answer is
+  written into the spec of `relay`.
+
+For real: the next release of Stickler appears in the public channel on its own, then the next
+release of saeksiboii, and the owner did nothing for either.
+
+## Out of scope (deferred)
+
+- Following an edited or deleted release: the intent rules out following deletions.
+- A filter for small releases: the intent rules it out.
+- Translating: the intent rules it out.
+- Pictures from the notes shown as pictures: version 3 decides how Taaada treats pictures.
+- Resuming after a failure without doubles: only if it ever happens.
+- Tiggidy Taggidy: when it has releases. Its repository is private, and environment secrets
+  need a public repository on GitHub Free.
+- Blog posts: version 4.
+
+## Open
+
+For the owner:
+
+1. **Link preview.** The spec turns it off. With it on, Telegram would show a card for the
+   first link, which is the release page.
+2. **The channel's address.** `taaada` and `taaadaaa` belong to users. `taaada_ng` and
+   `tshia_ng` looked free on 2026-12-10. The address is a setting of the calling workflow, not
+   part of the code.
+
+For the plan, each settled by a small trial before the code that depends on it:
+
+3. How the `send` job gets Python 3.14 and Taaada with every dependency pinned by hash, without
+   a third-party action.
+4. How the called workflow learns its own commit, to install the same version of Taaada.
+5. Whether a job in a called workflow uses the calling repository's environment. The
+   documentation says to set `environment` on the job in the called workflow and to pass the
+   secret by name; it does not say whose environment that is.
+6. The size limit of `POST /markdown` (400 KB is documented for its raw variant) and its rate
+   limit with the workflow's token.
+
+## Sources
+
+Read on 2026-12-10.
+
+- https://core.telegram.org/bots/api and https://core.telegram.org/bots/faq
+- https://docs.github.com/en/rest/markdown/markdown
+- https://docs.github.com/en/rest/releases/releases
+- https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+- https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
+- https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations
+- https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments
+- https://docs.github.com/en/rest/deployments/environments and
+  https://docs.github.com/en/rest/deployments/branch-policies
+- Release 17 of Stickler, https://github.com/niklastshiang/stickler/releases/tag/v17
