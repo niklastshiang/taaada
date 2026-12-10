@@ -6,7 +6,7 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ## Phase 0: trials on GitHub
 
-- [ ] **announce-release-1: Trial, a called workflow and the caller's environment** (S)
+- [x] **announce-release-1: Trial, a called workflow and the caller's environment** (S): done 2026-12-10; the answers are in ADR 0001, *Confirmed by trial*, and in SPEC-announce-release.md, *Open*.
   - Does: a trial workflow in Taaada (`on: workflow_call`, one job with `environment: announce`
     that reports only whether a secret is set, never its value) and a caller in the scratch
     repository with the environment `announce`, a dummy secret and a tag rule.
@@ -17,7 +17,7 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Verify: the run logs of the scratch repository, linked in the spec.
   - Files: `.github/workflows/trial.yml`, the scratch repository's workflow, the spec, ADR 0001.
   - Depends on: the owner's yes to the scratch repository.
-- [ ] **announce-release-2: Trial, Python and Taaada in the job that holds the token** (S)
+- [x] **announce-release-2: Trial, Python and Taaada in the job that holds the token** (S): done 2026-12-10; run 48575551009 printed `taaada 0` from a job with no third-party action.
   - Does: in the same trial workflow, a job without any third-party action gets Python 3.14 and
     installs Taaada with its dependencies, each pinned by a hash or a commit SHA.
   - Acceptance: one way works and is written into the spec (open point 2), with the Python
@@ -28,29 +28,38 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ### Checkpoint: trials
 
-- [ ] The four answers are in the spec; if one overturns the workflow's design, the owner has
-  decided how to go on.
+- [x] The four answers are in the spec; none overturns the workflow's design (2026-12-10).
 
 ## Phase 1: `split` and `telegram`
 
-- [ ] **split-1: The model and its length** (S)
+- [x] **split-1: The model and its length** (S): done 2026-12-10, `2bad1aa`.
   - Acceptance: `Style`, `Run`, `Block` as frozen dataclasses; `length(blocks, measure)` counts
     text and separators, not formatting; `utf16_units("a") == 1`, `utf16_units("😀") == 2`.
   - Verify: `uv run --locked pytest -q tests/test_split.py`
   - Files: `src/taaada/split.py`, `tests/test_split.py`.
-- [ ] **split-2: Whole blocks into parts** (S)
+- [x] **split-2: Whole blocks into parts** (S): done 2026-12-10, `8392d37`.
   - Acceptance: rules 1, 2, 6 and 7 of the spec: one part when it fits, parts filled in order,
     a reserve for the header, an error for a limit below 1 or a reserve that leaves no room.
   - Verify: the examples "exactly the limit", "one unit more" and "reserve" pass.
   - Files: `src/taaada/split.py`, `tests/test_split.py`.
   - Depends on: split-1.
-- [ ] **split-3: Cutting a block that is too long** (M)
+- [x] **split-3: Cutting a block that is too long** (M): done 2026-12-10, `abe99d9`; the review found split-4.
   - Acceptance: rules 3, 4 and 5: the order of preferred cuts, styles and links kept on both
     sides, no grapheme cut, no empty part; the five properties of the spec hold under
     hypothesis for a character measure and a UTF-16 measure.
   - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
   - Files: `src/taaada/split.py`, `tests/test_split.py`, `tests/test_split_properties.py`.
   - Depends on: split-2.
+- [ ] **split-4: A cut code block keeps its indentation** (S)
+  - Found in the review of split-3: a cut drops all white space on both sides, so the second
+    piece of a cut preformatted block loses the indentation of its first line.
+  - Acceptance: rule 5 of the spec as it reads now: a preformatted block is cut after a line
+    break where one fits and only that line break is dropped; indentation and blank lines stay;
+    the property "joined text equals the input except at the cuts" holds for it exactly up to
+    one line break per cut.
+  - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
+  - Files: `src/taaada/split.py`, its two test files.
+  - Depends on: split-3.
 - [ ] **telegram-1: Rendering blocks as Telegram's HTML** (S)
   - Acceptance: rules 1 to 4 of the spec; the properties: every `<` belongs to an allowed tag,
     tags are balanced and correctly nested, unescaping gives back the text.

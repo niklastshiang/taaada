@@ -28,15 +28,25 @@ Mastodon and Bluesky with other limits and other ways to count.
 1. If everything fits, there is one part.
 2. Parts are filled in order. A block that still fits goes into the current part; otherwise a
    new part starts.
-3. A block longer than the limit is cut, in this order of preference: after a line break, after
+3. A block longer than a part is cut, in this order of preference: after a line break, after
    a sentence end (`.`, `!`, `?`, `:` followed by white space), at white space, and as the last
-   resort between two graphemes (`regex`, `\X`). Never inside a grapheme.
+   resort between two graphemes (`regex`, `\X`). Never inside a grapheme. Of the cuts of the
+   best kind that fit, the last one is taken. A block that has to be cut starts a part of its
+   own; the part before it is not filled up first.
 4. A cut inside a run gives two runs with the same styles and the same link. A cut preformatted
    block gives two preformatted blocks with the same language; a cut quote gives two quotes.
-5. No part is empty, and no part starts or ends with white space that the cut produced.
+5. No part is empty, and no part starts or ends with white space that the cut produced: in a
+   paragraph or a quote, the white space at a cut belongs to neither side. A preformatted block
+   is different, because its white space is content: it is cut after a line break where one
+   fits, only that line break is dropped, and indentation and blank lines stay as they are.
 6. A header can be reserved: `split` takes the number of units the caller will add to the first
    part, and the first part stays that much shorter.
-7. `limit` below 1, or a reserve that leaves no room, is an error, not a loop.
+7. `limit` below 1, a negative reserve, a reserve that leaves no room, or a single grapheme
+   longer than the room it has is an error (`ValueError`), not a loop.
+8. Blocks are put together with a blank line, and that separator counts toward the limit. A
+   block without text is skipped; no blocks give no parts.
+9. A measure has to add up over graphemes: the length of a text is the sum of the lengths of
+   its graphemes. `len` and `utf16_units` do.
 
 ## Success criteria
 
@@ -54,7 +64,8 @@ Mastodon and Bluesky with other limits and other ways to count.
 ## Out of scope (deferred)
 
 - Counting graphemes for Bluesky and Mastodon's rule that a link counts as 23 characters:
-  version 2, with `relay`.
+  version 2, with `relay`. Mastodon's rule does not add up over graphemes (rule 9), so version 2
+  has to decide how `split` serves it.
 - Finding links in plain text and Bluesky's byte offsets: version 2.
 - Numbering the parts ("2/3"): the caller's business, see `announce-release`.
 

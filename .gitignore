@@ -31,3 +31,6 @@ build/
 *.whl
 *.pem
 *.key
+
+# Worktrees of agents (local only)
+.claude/worktrees/

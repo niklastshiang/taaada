@@ -87,6 +87,9 @@ on:
     types: [published]
 jobs:
   announce:
+    permissions:
+      contents: read
+      actions: read   # the called workflow reads its own commit from the run
     uses: niklastshiang/taaada/.github/workflows/announce-release.yml@<full commit sha>
     with:
       project: Stickler
@@ -114,7 +117,7 @@ publishing anything.
    renders to valid Telegram HTML. If it cannot, the run fails and nothing reaches the channel.
 5. If sending fails part-way, the run is red and names the part it failed at. Starting the run
    again sends all parts again; the owner deletes the doubles in the channel by hand.
-6. The workflow asks for `contents: read` and no other permission.
+6. The workflow asks for `contents: read` and `actions: read` and no other permission.
 7. An edited or deleted release changes nothing in the channel.
 
 ## Success criteria
@@ -166,14 +169,27 @@ For the owner:
    `tshia_ng` looked free on 2026-12-10. The address is a setting of the calling workflow, not
    part of the code.
 
-For the plan, each settled by a small trial before the code that depends on it:
+Settled by the trials of 2026-12-10 (tasks announce-release-1 and -2; the runs are linked in
+[ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md), *Confirmed by trial*, and the trial
+workflow is on the branch `trial`):
 
-2. How the `send` job gets Python 3.14 and Taaada with every dependency pinned by hash, without
-   a third-party action.
-3. How the called workflow learns its own commit, to install the same version of Taaada.
-4. Whether a job in a called workflow uses the calling repository's environment. The
-   documentation says to set `environment` on the job in the called workflow and to pass the
-   secret by name; it does not say whose environment that is.
+2. *How the `send` job gets Python and Taaada, pinned, without a third-party action.* The runner
+   `ubuntu-26.04` has Python 3.14.4 on board. The job checks Taaada out at one commit
+   (`actions/checkout`, pinned), installs the runtime packages with
+   `pip install --require-hashes --only-binary :all:` from a requirements file with hashes that
+   `uv export` writes from `uv.lock`, and runs Taaada from the checkout (`PYTHONPATH=src`),
+   without building it. Run
+   [48575551009](https://github.com/niklastshiang/taaada-trial/actions/runs/48575551009).
+   The requirements file is in the repository, and a test fails when it differs from `uv.lock`.
+3. *How the called workflow learns its own commit.* GitHub's contexts name only the caller
+   (`github.job_workflow_sha` is empty). The run itself knows: `GET
+   /repos/{caller}/actions/runs/{run_id}` lists `referenced_workflows` with the commit the
+   caller pinned. That needs `actions: read`, which the caller grants. The other way, the
+   caller repeating the commit as an input, was not chosen: two copies of one number can drift.
+4. *Whose environment a called job uses.* The calling repository's.
+
+Still open, for the plan:
+
 5. The size limit of `POST /markdown` (400 KB is documented for its raw variant) and its rate
    limit with the workflow's token.
 

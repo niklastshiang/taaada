@@ -72,7 +72,8 @@ Claude recommended B, with long polling (`getUpdates`) instead of a webhook on t
   - the bot gets one right in the channel, posting messages, and nothing else;
   - a leaked token is revoked at @BotFather.
 - The documentation does not say in so many words that a job from a ref the environment does
-  not allow gets no environment secret. A test in the first announcing repository confirms it.
+  not allow gets no environment secret. A trial on 2026-12-10 confirmed it, see *Confirmed by
+  trial* below.
 - Environment secrets and the tag rule are free for public repositories only (GitHub Free). An
   announcing repository that is private would need GitHub Pro.
 - A leaked token lets someone post to the channel as the bot. Whether the relay would pass such
@@ -87,6 +88,30 @@ Claude recommended B, with long polling (`getUpdates`) instead of a webhook on t
   one secret per repository, passed by name; confirm with a test.
 - "The first release tests an update from start to end" means here: the first version is rolled
   out to the server, then a second one over it, and both halves are checked after each.
+
+## Confirmed by trial
+
+Run on 2026-12-10 in the scratch repository `niklastshiang/taaada-trial`, which called a trial
+workflow on the branch `trial` of Taaada. Its environment `announce` allowed tags matching `v*`
+and held a dummy secret; Taaada's own repository had no environment. The workflow reported only
+whether the secret was empty and how long it was.
+
+| Run | Result |
+|---|---|
+| A push to the branch `main` ([48574760275](https://github.com/niklastshiang/taaada-trial/actions/runs/48574760275)) | The job with the environment failed before any step: "Branch "main" is not allowed to deploy to announce due to environment protection rules." |
+| The tag `v1` ([48574920804](https://github.com/niklastshiang/taaada-trial/actions/runs/48574920804)) | The job with the environment got the secret (17 characters); the job without it got an empty one |
+| The tag `other-1` ([48574933628](https://github.com/niklastshiang/taaada-trial/actions/runs/48574933628)) | Refused: "Tag "other-1" is not allowed to deploy to announce due to environment protection rules." |
+| Started by hand on `v1` and on `main` | As the pushes: the tag got the secret, the branch was refused |
+
+- A job in a called workflow uses the environment of the calling repository: every deployment
+  record is in `taaada-trial`, none in `taaada`.
+- The secret reaches the called job when the caller passes it by name, and also with
+  `secrets: inherit`, for two repositories of the same personal account.
+- A new environment says `can_admins_bypass: true`. The owner is the admin and his push to a
+  branch was refused all the same; the setting is switched off in every announcing repository
+  anyway.
+- Not tried: a tag pushed by someone without the right to push tags, and a caller owned by
+  someone else. Neither exists for the owner's repositories.
 
 ## Sources
 
