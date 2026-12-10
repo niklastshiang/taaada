@@ -1,6 +1,6 @@
 # Spec: `telegram`, version 1
 
-Status: proposed, 2026-12-10. Module of [SPEC.md](SPEC.md). Depends on nothing.
+Status: approved by the owner on 2026-12-10 ("ja"). Module of [SPEC.md](SPEC.md). Depends on nothing.
 
 ## Objective
 

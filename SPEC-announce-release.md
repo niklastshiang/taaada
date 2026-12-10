@@ -1,6 +1,6 @@
 # Spec: `announce-release`, version 1
 
-Status: proposed, 2026-12-10. Module of [SPEC.md](SPEC.md). Depends on `split` and `telegram`.
+Status: approved by the owner on 2026-12-10 ("ja"). Module of [SPEC.md](SPEC.md). Depends on `split` and `telegram`.
 
 ## Objective
 
@@ -38,7 +38,7 @@ Full changelog: https://github.com/niklastshiang/stickler/compare/v16...v17
 3. Notes that do not fit one message become several, in order. Only the first one notifies with
    sound; the others are silent, so a release is one ping. Parts are not numbered.
 4. A release without notes is announced with the first line alone.
-5. No link preview is shown.
+5. No link preview is shown (owner, 2026-12-10).
 
 ## How the notes become a Telegram message
 
@@ -162,21 +162,19 @@ release of saeksiboii, and the owner did nothing for either.
 
 For the owner:
 
-1. **Link preview.** The spec turns it off. With it on, Telegram would show a card for the
-   first link, which is the release page.
-2. **The channel's address.** `taaada` and `taaadaaa` belong to users. `taaada_ng` and
+1. **The channel's address.** `taaada` and `taaadaaa` belong to users. `taaada_ng` and
    `tshia_ng` looked free on 2026-12-10. The address is a setting of the calling workflow, not
    part of the code.
 
 For the plan, each settled by a small trial before the code that depends on it:
 
-3. How the `send` job gets Python 3.14 and Taaada with every dependency pinned by hash, without
+2. How the `send` job gets Python 3.14 and Taaada with every dependency pinned by hash, without
    a third-party action.
-4. How the called workflow learns its own commit, to install the same version of Taaada.
-5. Whether a job in a called workflow uses the calling repository's environment. The
+3. How the called workflow learns its own commit, to install the same version of Taaada.
+4. Whether a job in a called workflow uses the calling repository's environment. The
    documentation says to set `environment` on the job in the called workflow and to pass the
    secret by name; it does not say whose environment that is.
-6. The size limit of `POST /markdown` (400 KB is documented for its raw variant) and its rate
+5. The size limit of `POST /markdown` (400 KB is documented for its raw variant) and its rate
    limit with the workflow's token.
 
 ## Sources
