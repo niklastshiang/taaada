@@ -35,9 +35,10 @@ Last updated: 2026-12-10. Whoever continues (a person or Claude) reads this file
   `pyproject.toml` and `uv.lock`, `scripts/check.sh` with the three tiers, the floor guard and the
   mutation gate, the hook, CI, `CLAUDE.md`, `CONSTRAINTS.md`, `README.md`, `LICENSE`.
   Step 5 items 1 to 4 (git init, no placeholders left, the checks green, the ADR list) were run.
-- **Step 5, open:** the usage record (this computer is `bluefin`, owner 2026-12-10), the first
-  commit "Day 1: decisions and scaffold" (nothing is committed yet), and the GitHub repository
-  `niklastshiang/taaada` (public, ADR 0005), which is created only after the owner says yes.
+- **Step 5:** the usage record (`docs/usage/bluefin.json`) and the first commit "Day 1:
+  decisions and scaffold" are made (2026-12-10; the hook ran the tier `task`). Open: the GitHub
+  repository `niklastshiang/taaada` (public, ADR 0005), which is created only after the owner
+  says yes. CI has not run yet; its first run is the first push.
 - **After the kickoff:** the spec (`spec-driven-development`). It has to settle what the intent
   lists as open: what the first version covers, pictures (no alternative text in Telegram;
   Bluesky takes at most 2,000,000 bytes), the channel's address and language, and the test
