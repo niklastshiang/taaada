@@ -115,17 +115,25 @@ jobs:
     uses: niklastshiang/taaada/.github/workflows/announce-release.yml@<full commit sha>
     with:
       project: Stickler
-      channel: "@<the channel>"
     secrets:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
 ```
 
 It has two jobs. `prepare` has no secret. `send` declares the environment `announce`, which
 holds the token and allows release tags only, and it is the only place the token exists.
 
-**By hand, for tests.** The calling workflow can also be started by hand for an existing tag,
-with another channel. That is how a release is announced on the private test channel without
-publishing anything.
+The release announced is the caller's tag (`github.ref_name`): the release's own tag, or the tag
+chosen when the run is started by hand. `prepare` hands its parts to `send` as a job output.
+
+The channel is a secret of the environment `announce` as well, `TELEGRAM_CHANNEL`, not an input
+(2026-12-10): the private test channel has only a numeric id, which stays out of every public
+repository and every log, and GitHub masks a secret in the logs. Moving a project from the test
+channel to the public one is changing that secret.
+
+**By hand, for tests.** The calling workflow can also be started by hand for an existing tag
+(`workflow_dispatch`). With `TELEGRAM_CHANNEL` naming the private test channel, a release is
+announced there without publishing anything.
 
 ## Behaviour that keeps it safe
 
@@ -199,8 +207,8 @@ release of saeksiboii, and the owner did nothing for either.
 For the owner:
 
 1. **The channel's address.** `taaada` and `taaadaaa` belong to users. `taaada_ng` and
-   `tshia_ng` looked free on 2026-12-10. The address is a setting of the calling workflow, not
-   part of the code.
+   `tshia_ng` looked free on 2026-12-10. The address is the secret `TELEGRAM_CHANNEL` of each
+   calling repository, not part of the code.
 
 Settled by the trials of 2026-12-10 (tasks announce-release-1 and -2; the runs are linked in
 [ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md), *Confirmed by trial*, and the trial
