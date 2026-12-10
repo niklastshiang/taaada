@@ -228,7 +228,12 @@ checkpoint. Sizes: S is one or two files, M three to five.
     workflow file is pushed after, so no release reaches an environment GitHub made on its own.
   - Depends on: announce-release-10; the owner's yes for Stickler, his public channel and his
     secret there.
-- [ ] **announce-release-12: saeksiboii announces** (S)
+- [ ] **announce-release-12: saeksiboii announces** (S): in place 2026-12-10, waiting for the
+  next real release. saeksiboii `7c37822`: `announce.yml` pinned to `d10cd9c`, announced under
+  the name "Säksiboii" (owner, 2026-12-10); it has no `CLAUDE.md`, so the rules for release
+  notes went into the introduction of its `CHANGELOG.md`, its only written release process.
+  Its workflow check asks for top-level `permissions`, which the file has. Environment
+  `announce` as in Stickler, with the same bot and channel.
   - Acceptance: as for Stickler, with saeksiboii's tag form (`v3.0.0`), and the same rules for
     release notes and the catcher in its `CLAUDE.md`.
   - Verify: the next real release of saeksiboii appears in the public channel.
