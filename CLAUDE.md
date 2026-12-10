@@ -1,6 +1,6 @@
 # Taaada
 
-Relays what the owner writes in his Telegram channel to his Mastodon and Bluesky accounts, and announces releases of his projects in that channel. It is at Day 1: only the skeleton exists.
+Relays what the owner writes in his Telegram channel to his Mastodon and Bluesky accounts, and announces releases of his projects in that channel. Version 1 is being built: `split`, `telegram` and the two commands of `announce-release` exist and are tested; the workflow and the first real announcement are still to come (tasks/todo.md).
 
 Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 
@@ -15,7 +15,7 @@ Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 - Toolchain: uv 0.13.13 is the only tool the computer needs (on the owner's Fedora Atomic it comes from Homebrew; nothing is layered onto the host). `uv sync --locked` installs Python 3.14 (`.python-version`) and the pinned packages into `.venv/`. Start every tool with `uv run --locked`. `required-version` in `pyproject.toml` stops a different uv. gitleaks 8.30.1 must be on the PATH for the tier `task` (here: `~/.local/bin/gitleaks`); CI fetches it by checksum.
 - Checks: `scripts/check.sh fast` after every change (< 10 s; measured 0.3 s warm), `scripts/check.sh task` before every commit (< 90 s; also the pre-commit hook; measured 2.5 s), `scripts/check.sh full` in CI (adds the mutation run; measured 26 s). Enable the hook in every clone: `git config core.hooksPath .githooks`.
 - Start of a session: `git fetch`, then see how far the checkout is behind its remote branch and `main`, and whether `main` is green (`gh run list --branch main --limit 1`). Write specs, plans and task lists only on a current checkout.
-- Run the real program: `uv run taaada --version` (prints the version) and `uv run taaada --help` (says what it will be). Nothing else runs yet.
+- Run the real program: `uv run taaada --version` (prints the version) and `uv run taaada --help`. `uv run --locked taaada announce-release prepare --repository niklastshiang/stickler --tag v17 --project Stickler` prints the parts of an announcement and posts nothing. `taaada announce-release send` posts to a channel: only with the owner's word, and to the private test channel unless he names another.
 - Large features: an interview first (`interview-me`), its result in `docs/intent/<feature>.md` from `docs/intent/0000-template.md`, confirmed by the owner before the spec.
 - Lessons: before every release, read the commits since the one named in `docs/lessons.md` for work that was done twice, and write one entry per finding. A lesson seen a second time becomes a rule in this file.
 - Usage per device: at the end of every session that commits and before every release, `python3 scripts/ai_usage.py --record <device>` (a short name of one's own, never the host's); `docs/usage/<device>.json` goes into that commit. `--summary` adds up every device for the README.

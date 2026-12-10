@@ -22,9 +22,11 @@ Stickler is ready for FlatPark, a Flatpak remote that installs the official .deb
 keeps it up to date (how to install). Nothing changes for an installed Stickler.
 
 Changed                                    ← bold
+
 • "Check for Updates…" in a Flatpak from a remote says that …
 
 Fixed
+
 • The .deb unpacked somewhere else than /usr finds its translations and icons.
 
 Full changelog: v16...v17                  ← "Full changelog:" bold, the rest a link
@@ -35,8 +37,14 @@ Full changelog: v16...v17                  ← "Full changelog:" bold, the rest 
    " (pre-release)".
 2. Below it come the whole release notes, in the language they were written in. Nothing is
    translated, shortened or added.
-3. Notes that do not fit one message become several, in order. Only the first one notifies with
-   sound; the others are silent, so a release is one ping. Parts are not numbered.
+3. A release is meant to be one message (owner, 2026-12-10: "das Ziel sollte eine sein, nur
+   im Notfall mehr"). On that day all 23 releases of Stickler, saeksiboii and `infra` fitted
+   one; the longest notes had 2,811 characters. Notes that do not fit one message become two
+   or three, in order. Only the first one notifies with sound; the others are silent, so a
+   release is one ping. Parts are not numbered. Notes that would need more than three messages
+   are not announced: `prepare` fails, nothing reaches the channel, and the owner shortens the
+   notes. The projects carry the matching rule for writing notes: at most 3,500 characters of
+   Markdown.
 4. A release without notes is announced with the first line alone.
 5. No link preview is shown (owner, 2026-12-10).
 
@@ -124,8 +132,19 @@ publishing anything.
    `https` addresses.
 3. The token is in no log line, no error and no output of a job. Neither are raw answers of
    Telegram or GitHub.
-4. `prepare` checks everything before anything is sent: every part is within the limit and
-   renders to valid Telegram HTML. If it cannot, the run fails and nothing reaches the channel.
+4. `prepare` checks everything before anything is sent: there are at most three parts, and
+   every part is within both limits of a message (4096 characters, 100 formatted stretches)
+   and renders to valid Telegram HTML. If it cannot, the run fails and nothing reaches the
+   channel. `send` trusts nothing in the file it reads and checks all of it again.
+
+   Readings the build pinned by tests (2026-12-10): the parts are a JSON document
+   `{"version": 1, "parts": [...]}`, each part the finished Telegram HTML; the first line is
+   reserved in the first part, so it never stands alone; its two tags are taken off the limit
+   of every part, which therefore holds at most 98 formatted stretches from the notes; a
+   release without notes makes no call to `POST /markdown`; `--channel` takes a negative id or
+   `@name` of 5 to 32 characters; `prepare` exits 1 for anything GitHub or the notes do not
+   allow; `send` exits 2 without a token, before anything is read, and 1 for a file it cannot
+   trust or a part that fails.
 5. If sending fails part-way, the run is red and names the part it failed at. Starting the run
    again sends all parts again; the owner deletes the doubles in the channel by hand.
 6. The workflow asks for `contents: read` and `actions: read` and no other permission.

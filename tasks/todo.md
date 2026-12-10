@@ -131,7 +131,7 @@ checkpoint. Sizes: S is one or two files, M three to five.
     200,000 characters are rendered or refused (spec, open point 5), and the answer is written
     down.
   - Files: `src/taaada/announce_release/github.py`, its test, `tests/data/`.
-- [ ] **announce-release-6: `prepare`** (M)
+- [x] **announce-release-6: `prepare`** (M): done 2026-12-10, `51c73ae`, and `9e3b85d` for the limit of three parts (owner, 2026-12-10), which replaces "three or more" below.
   - Acceptance: the first line as specified (name or tag, pre-release, link); the notes below;
     split with the header reserved; every part checked against the limit and rendered before
     anything is written; the parts as JSON. The recorded release 17 gives exactly the message
@@ -141,7 +141,7 @@ checkpoint. Sizes: S is one or two files, M three to five.
     prints the parts.
   - Files: `prepare.py`, `src/taaada/cli.py`, their tests.
   - Depends on: split-3, telegram-1, announce-release-4, announce-release-5.
-- [ ] **announce-release-7: `send`** (S)
+- [x] **announce-release-7: `send`** (S): done 2026-12-10, `2800a71`.
   - Acceptance: parts in order, the first loud and the rest silent, one second apart on a clock
     the test controls; a failure at part 2 of 3 stops, exits non-zero and names part 2; the
     token comes only from `TELEGRAM_BOT_TOKEN` and appears in nothing that is printed.
@@ -150,6 +150,9 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Depends on: telegram-3, announce-release-6.
 
 ### Checkpoint: release 17 on the test channel, from the laptop
+
+- [ ] Before it: the description in `src/taaada/cli.py` still says "Nothing of this exists yet";
+  a subagent brings it in line with what exists (found in review, 2026-12-10).
 
 - [ ] `scripts/check.sh full` green, mutation score at least 95 %.
 - [ ] By hand, with the owner: `prepare` and `send` for release 17 of Stickler; the message on
@@ -188,10 +191,16 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Verify: the next real release of Stickler appears in the public channel without the owner
     doing anything.
   - Files: in Stickler, `.github/workflows/announce.yml`.
+  - Also (owner's yes, 2026-12-10): Stickler's `CLAUDE.md` gets the rule for release notes, at
+    its release steps: they fit one Telegram message, at most 3,500 characters of Markdown.
+    The same rule goes into `house-rules` of the kickoff plugin, for every later project.
+  - To put to the owner with the workflow file: start only for tags that begin with `v`, so
+    that a release like `beat-this-final0` is not announced and gives no red run.
   - Depends on: announce-release-10; the owner's yes for Stickler, his public channel and his
     secret there.
 - [ ] **announce-release-12: saeksiboii announces** (S)
-  - Acceptance: as for Stickler, with saeksiboii's tag form (`v3.0.0`).
+  - Acceptance: as for Stickler, with saeksiboii's tag form (`v3.0.0`), and the same rule for
+    release notes in its `CLAUDE.md`.
   - Verify: the next real release of saeksiboii appears in the public channel.
   - Depends on: announce-release-11; the owner's yes for saeksiboii.
 
