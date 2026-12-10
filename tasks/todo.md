@@ -178,7 +178,9 @@ checkpoint. Sizes: S is one or two files, M three to five.
     `actions/` or anything not pinned by a full SHA.
   - Files: the workflow, `tests/test_workflows.py`, `CONSTRAINTS.md` (the new rule).
   - Depends on: the trials, announce-release-7, the owner's secret in the scratch repository.
-- [ ] **announce-release-9: The tests ADR 0001 asks for** (S)
+- [x] **announce-release-9: The tests ADR 0001 asks for** (S): done 2026-12-10; a run from a
+  branch was refused the environment, the bot posts with the right to post alone (and stories,
+  by the owner's choice), and `getUpdates` had been answered in phase 0; all of it in ADR 0001.
   - Acceptance, by hand: a run from a branch gets no token and posts nothing; posting is the
     bot's only right and is enough; `getUpdates`, once, shows what the bot is told about its
     own posts. Each answer is written into ADR 0001, and the last one into the spec index under

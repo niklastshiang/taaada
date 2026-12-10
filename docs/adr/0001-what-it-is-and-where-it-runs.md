@@ -119,6 +119,12 @@ whether the secret was empty and how long it was.
   and the token. `send` was refused before any step ("Branch "v5" is not allowed to deploy to
   announce due to environment protection rules."), and nothing was posted
   ([48622353950](https://github.com/niklastshiang/taaada-trial/actions/runs/48622353950)).
+- The bot's rights (announce-release-9, 2026-12-10): the owner took every right of the bot in
+  the test channel away except posting messages and, by his choice, posting stories;
+  `getChatMember` then showed `can_post_messages`, `can_post_stories` and `can_manage_chat`,
+  which Telegram does not let an administrator lose. With these rights the workflow posted
+  ([48623018707](https://github.com/niklastshiang/taaada-trial/actions/runs/48623018707)).
+  Posting is enough; the bot in the public channel gets the same rights.
 - Not tried: a tag pushed by someone without the right to push tags, and a caller owned by
   someone else. Neither exists for the owner's repositories.
 
