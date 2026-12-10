@@ -67,14 +67,18 @@ state, and the loop.
    `code` are styles; `text_link` is a link on its words, `url` a link on the address itself;
    `hashtag` is a tag on its words. Every other entity (mentions, `spoiler`, custom emoji and
    the rest) is plain text; a spoiler is relayed readable (owner, 2026-12-10).
-2. **Measuring.** Each network has its own measure and limit:
-   - Mastodon: characters (code points), with every `http://` or `https://` address counted as
-     at least 23 and at most its own length, which is never more than Mastodon counts. The
-     limit is the instance's `configuration.statuses.max_characters`, read from
-     `GET /api/v2/instance` at start; 500 if the instance does not say.
-   - Bluesky: a post may have at most 300 graphemes and 3,000 UTF-8 bytes. The measure is the
-     larger of the grapheme count and the byte count divided by ten, against a limit of 300, so
-     both limits hold.
+2. **Measuring.** Each network has its own measure and limit. `split` needs a measure that adds
+   up over graphemes (SPEC-split.md, rule 9), so both are sums over graphemes that never count
+   less than the network does:
+   - Mastodon: characters (code points), against the instance's
+     `configuration.statuses.max_characters`, read from `GET /api/v2/instance` at start; 500 if
+     the instance does not say. Mastodon counts every `http://` or `https://` address as 23,
+     so a longer address is counted too high, which is safe; an address shorter than 23 would
+     be counted too low, so the difference for all of them in the post is kept free in every
+     part (`reserve_each`).
+   - Bluesky: a post may have at most 300 graphemes and 3,000 UTF-8 bytes. A grapheme counts as
+     its UTF-8 bytes divided by ten, rounded up, and at least 1, against a limit of 300; so both
+     limits hold, and ordinary text counts one per grapheme.
 3. **Splitting.** `split` with that measure and limit, with room kept in every part for the
    number line (`\n\n` and `i/n`). This needs one addition to `split`: a reserve for every part,
    not only the first (task `split-6`).
