@@ -206,8 +206,8 @@ release of saeksiboii, and the owner did nothing for either.
 
 For the owner:
 
-1. **The channel's address.** `taaada` and `taaadaaa` belong to users. `taaada_ng` and
-   `tshia_ng` looked free on 2026-12-10. The address is the secret `TELEGRAM_CHANNEL` of each
+1. **The channel's address.** Settled: `@tshia_ng` (owner, 2026-12-10). `taaada` and
+   `taaadaaa` belong to users; `taaada_ng` and `tshia_ng` looked free on 2026-12-10. The address is the secret `TELEGRAM_CHANNEL` of each
    calling repository, not part of the code.
 
 Settled by the trials of 2026-12-10 (tasks announce-release-1 and -2; the runs are linked in

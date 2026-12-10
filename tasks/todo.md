@@ -212,8 +212,14 @@ checkpoint. Sizes: S is one or two files, M three to five.
     release's title is `Release <n>: <catcher>`, the first paragraph of the notes says the
     catcher in one or two sentences, and the README shows the latest release's catcher near its
     top, linked to the release.
-  - To put to the owner with the workflow file: start only for tags that begin with `v`, so
-    that a release like `beat-this-final0` is not announced and gives no red run.
+  - Decided (owner, 2026-12-10): only tags that begin with `v` are announced (the job's `if`), so
+    a release like `beat-this-final0` is not announced and gives no red run. The public channel
+    is `@tshia_ng`; it does not exist yet, the owner creates it and gives the bot the right to post.
+  - Changed (owner, 2026-12-10): no start by hand for `v17`, because GitHub reads the calling
+    workflow from the tag's commit and `v17` has none. `TELEGRAM_CHANNEL` names the public
+    channel from the start; the next real release of Stickler is the test.
+  - Order: the owner creates the channel, the environment and its two secrets first; the
+    workflow file is pushed after, so no release reaches an environment GitHub made on its own.
   - Depends on: announce-release-10; the owner's yes for Stickler, his public channel and his
     secret there.
 - [ ] **announce-release-12: saeksiboii announces** (S)
