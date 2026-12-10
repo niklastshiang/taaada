@@ -181,7 +181,9 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Depends on: announce-release-8.
 - [ ] **announce-release-10: Release 1 of Taaada** (S)
   - Acceptance: the steps of `house-rules`, *Release*: the lessons pass, the usage records, the
-    README's status and badges, version `1` in the code, the tag `1`; CI green on the tag,
+    README's status and badges, version `1` in the code, the tag `1`; the release's title is
+    `Release 1: <catcher>`, its notes open with the catcher, and the README shows it near its
+    top, linked to the release (owner, 2026-12-10); CI green on the tag,
     including the step that compares tag and version, which has not run before.
   - Verify: the release page; `gh run list`.
   - Depends on: announce-release-9.
@@ -195,13 +197,17 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Also (owner's yes, 2026-12-10): Stickler's `CLAUDE.md` gets the rule for release notes, at
     its release steps: they fit one Telegram message, at most 3,500 characters of Markdown.
     The same rule goes into `house-rules` of the kickoff plugin, for every later project.
+  - Also (owner, 2026-12-10): the catcher, in Stickler's `CLAUDE.md` and in `house-rules`: the
+    release's title is `Release <n>: <catcher>`, the first paragraph of the notes says the
+    catcher in one or two sentences, and the README shows the latest release's catcher near its
+    top, linked to the release.
   - To put to the owner with the workflow file: start only for tags that begin with `v`, so
     that a release like `beat-this-final0` is not announced and gives no red run.
   - Depends on: announce-release-10; the owner's yes for Stickler, his public channel and his
     secret there.
 - [ ] **announce-release-12: saeksiboii announces** (S)
-  - Acceptance: as for Stickler, with saeksiboii's tag form (`v3.0.0`), and the same rule for
-    release notes in its `CLAUDE.md`.
+  - Acceptance: as for Stickler, with saeksiboii's tag form (`v3.0.0`), and the same rules for
+    release notes and the catcher in its `CLAUDE.md`.
   - Verify: the next real release of saeksiboii appears in the public channel.
   - Depends on: announce-release-11; the owner's yes for saeksiboii.
 
