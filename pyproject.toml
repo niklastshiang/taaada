@@ -78,4 +78,4 @@ source_paths = [
     "scripts/mutation_gate.py",
 ]
 pytest_add_cli_args_test_selection = ["tests/"]
-also_copy = ["pyproject.toml", "uv.lock", "README.md", "LICENSE"]
+also_copy = ["pyproject.toml", "uv.lock", "README.md", "LICENSE", "scripts/badges.py", "scripts/ai_usage.py", "docs/usage"]

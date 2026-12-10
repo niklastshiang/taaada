@@ -1,64 +1,96 @@
-<h1 align="center">Taaada</h1>
+<h1 align="center">
+  <code>TAAADA://CHANNEL</code>
+</h1>
 
 <p align="center">
-  <strong>Write once in a Telegram channel. It appears on Mastodon and Bluesky.</strong>
+  <strong>Write once in a Telegram channel. It appears on Mastodon and Bluesky.</strong><br/>
+  <em>Taaada: here is the result.</em>
 </p>
 
 <p align="center">
-  <a href="LICENSE">MIT licence</a> ·
-  <a href="docs/adr/">Decisions</a> ·
-  <a href="docs/intent/0001-taaada.md">Intent</a>
+  <a href="LICENSE"><img src="docs/badges/facts-license.svg" alt="license: MIT" /></a>
+  <img src="docs/badges/facts-python.svg" alt="python 3.14" />
+  <img src="docs/badges/facts-coverage.svg" alt="coverage" />
+</p>
+
+<p align="center">
+  <img src="docs/badges/fun-burgers.svg" alt="burgers" />
+</p>
+
+<p align="center"><sub>Badges: <a href="scripts/badges.py">scripts/badges.py</a>, rendered with <a href="https://shieldcn.dev">shieldcn</a>.</sub></p>
+
+<p align="center">
+  <a href="#-what-is-this"><strong>What is this</strong></a> ·
+  <a href="#-how-it-works">How it works</a> ·
+  <a href="#-status">Status</a> ·
+  <a href="#-build-it-yourself">Build it yourself</a> ·
+  <a href="SPEC.md">Spec</a> ·
+  <a href="docs/adr/">Decisions</a>
 </p>
 
 ---
 
-## What is this
+## `> WHAT IS THIS`
 
-Taaada is for one person: its owner. It will have two jobs. Neither exists yet.
+**Taaada** is for one person: its owner. A public Telegram channel is to be the only place where
+he writes. Taaada will have two jobs. Neither exists yet.
 
-- **Relaying.** What he writes by hand in his public Telegram channel also appears on his
-  Mastodon and Bluesky accounts. A long text becomes several posts. This part will run as a
-  small service on his server.
+- **Relaying.** What he writes by hand in the channel also appears on his Mastodon and Bluesky
+  accounts. A long text becomes a thread, not a cut-off post with a link.
 - **Announcing.** A new release of one of his projects, or a new blog post on
-  [tshia.ng](https://tshia.ng), appears in the channel on its own. This part will run in
-  GitHub Actions.
+  [tshia.ng](https://tshia.ng), appears in the channel on its own, and only there.
 
-Both are one Python package. Readers install nothing; they subscribe to the channel.
+People who want everything read the channel. People who follow him on Mastodon or Bluesky get
+only what he wrote himself. Readers install nothing.
 
-## Status
+It is one person's setup, not a product. It is public to show how it is made.
 
-**Day 1. Nothing runs yet.** The decisions are written down and the checks are in place. There is
-no Telegram, Mastodon or Bluesky code. The only command is the skeleton:
+---
+
+## `> HOW IT WORKS`
+
+Both jobs are one Python package, and they run in two places
+([ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md)):
+
+| Job | Runs | Starts when |
+|---|---|---|
+| Announcing | in GitHub Actions, in the repository of the project that has the release | a release is published |
+| Relaying | as a small service on the owner's server | he posts in the channel |
+
+The relay asks Telegram for new posts itself, so the server opens no port for it. The channel's
+bot token is a secret of a GitHub environment that only a release tag can reach. The Mastodon
+and Bluesky credentials exist only on the server.
+
+Taaada talks to the three services with plain HTTP calls and no library per service
+([ADR 0002](docs/adr/0002-stack.md)).
+
+---
+
+## `> STATUS`
+
+**Day 1, 2026-12-10. Nothing runs yet.** The decisions are written down, the checks are in place
+and CI is green. There is no Telegram, Mastodon or Bluesky code. The only command is the
+skeleton:
 
 ```console
 uv run taaada --version
 uv run taaada --help
 ```
 
-## How it is being made
+The plan, in four versions ([`SPEC.md`](SPEC.md)):
 
-The owner decides everything: what Taaada does, which tools it uses, what a check allows. Claude
-(Anthropic's AI) writes the code, through smaller, cheaper AI models that Claude briefs and whose work it
-reviews. The owner does not write the code himself.
+- [ ] **Version 1:** a release appears in the channel on its own
+- [ ] **Version 2:** what the owner writes in the channel appears on Mastodon and Bluesky
+- [ ] **Version 3:** pictures are relayed too
+- [ ] **Version 4:** a new blog post appears in the channel on its own
 
-Guardrails that hold from the first commit (details: [CONSTRAINTS.md](CONSTRAINTS.md)):
+---
 
-- Every decision is an [ADR](docs/adr/), written before the code that depends on it.
-- Tests come with the code. Line coverage must stay at 85 % or more. Mutation testing changes
-  the code in small ways; the tests must catch 95 % or more of those changes.
-- `mypy --strict`, ruff, and a floor guard that fails when a change adds a suppression, a skipped
-  test, a stub or a lowered number.
-- A pre-commit hook and CI run the same checks. A secrets scan runs on every commit and on the
-  whole history in CI.
-- Every commit is public. The repository holds no secret.
+## `> BUILD IT YOURSELF`
 
-What the AI cost is recorded per computer from the first commit on, in `docs/usage/`, and will be
-shown here at the first release. No figure is shown before it is measured.
-
-## Build it yourself
-
-You need [uv](https://docs.astral.sh/uv/) 0.13.13 and [gitleaks](https://github.com/gitleaks/gitleaks)
-8.30.1. uv installs Python 3.14 and every package at the pinned version.
+You need [uv](https://docs.astral.sh/uv/) 0.13.13 and
+[gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1. uv installs Python 3.14 and every
+package at the pinned version.
 
 ```console
 git clone https://github.com/niklastshiang/taaada.git
@@ -71,18 +103,77 @@ scripts/check.sh task                 # before every commit
 scripts/check.sh full                 # what CI runs, with mutation testing
 ```
 
-## Repository layout
+---
 
-```text
-src/taaada/     the package (only the command line so far)
-tests/          the tests
-scripts/        check.sh, the floor guard, the mutation gate, ai_usage.py
-docs/adr/       the decisions of Day 1
-docs/intent/    what the owner wants, confirmed by him
-.github/        CI
-```
+## `> ORIGIN`
 
-## Licence
+<p align="center">
+  <img src="docs/badges/origin-built-with.svg" alt="built with Claude Code" />
+  <img src="docs/badges/origin-code.svg" alt="code: 100% AI" />
+  <img src="docs/badges/origin-decisions.svg" alt="decisions: 100% human" />
+  <img src="docs/badges/origin-ai-cost.svg" alt="AI cost at API prices" />
+  <img src="docs/badges/origin-tokens.svg" alt="tokens used" />
+</p>
 
-MIT, see [LICENSE](LICENSE). `scripts/ai_usage.py` is copied unchanged from the owner's
+Claude (Anthropic) writes all the code, tests and documentation, in Claude Code. Claude hands
+the coding to smaller, cheaper AI models, briefs them and reviews their work. The owner makes
+every decision: what Taaada does, where it runs, which tools it uses, what a check allows.
+
+<details>
+<summary><b>How the code is kept honest</b>: four rules the repository enforces</summary>
+
+- **Specification first, then code.** What gets built is in [`SPEC.md`](SPEC.md), every decision
+  in [`docs/adr/`](docs/adr/), written before the code that depends on it.
+- **Tests first** and a minimum coverage of 85%. Mutation testing changes the code in small
+  ways, and the tests have to catch 95% of those changes.
+- **A floor guard checks every diff.** It triggers when checks are silenced, tests are skipped or
+  limits are lowered. Such a commit is blocked, see [`CONSTRAINTS.md`](CONSTRAINTS.md).
+- **Types are checked strictly** (`mypy --strict`), because the requests to the three services
+  are written by hand.
+
+A pre-commit hook and CI run the same checks, and a secrets scan covers every commit.
+
+</details>
+
+<details>
+<summary><b>What the AI cost</b>: recorded per computer, from the first commit</summary>
+
+Claude Code logs the tokens of every response; [`scripts/ai_usage.py`](scripts/ai_usage.py) sums
+them and prices them with Anthropic's
+[API prices](https://platform.claude.com/docs/en/about-claude/pricing). Every computer that
+works on Taaada records its days in [`docs/usage/`](docs/usage/). The two badges above show the
+total at the last record; `python3 scripts/ai_usage.py --summary` prints the table. On a
+subscription the real cost differs; this is what the same work would cost on the API.
+
+</details>
+
+---
+
+## `> LICENSE`
+
+[**MIT**](LICENSE), see [ADR 0004](docs/adr/0004-licence.md). You may use, study, change and
+share it, also commercially and in closed software, as long as the copyright notice stays.
+Copyright © 2026 Niklas Tshiang Tshiananga.
+
+`scripts/ai_usage.py` is copied unchanged from the owner's
 [kickoff plugin](https://github.com/niklastshiang/claude-obscure), which is under MIT as well.
+
+---
+
+## `> SUPPORT MY WORK`
+
+Nobody reads this anyway. But if you ever run into me in real life, feel free to buy me a
+burger. 🍔
+
+---
+
+<p align="center">
+  <a href="SPEC.md">Spec</a> ·
+  <a href="docs/adr/">Decisions</a> ·
+  <a href="CONSTRAINTS.md">Constraints</a> ·
+  <a href="https://github.com/niklastshiang/taaada/issues">Report a bug</a>
+</p>
+
+<p align="center">
+  <strong><code>> WRITE ONCE. TAAADA._</code></strong>
+</p>

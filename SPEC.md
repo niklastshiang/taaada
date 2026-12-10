@@ -40,9 +40,10 @@ write once and copy nothing, arrives with version 2.
 
 ## Open, per module
 
-- `announce-release`: the channel's address and the language of a message; what a message
-  holds and what happens to release notes longer than Telegram's 4096 characters; which
-  repositories announce in version 1.
+- `announce-release`: the channel's address; what a message holds and what happens to release
+  notes longer than Telegram's 4096 characters; which repositories announce in version 1.
+  Settled (owner, 2026-12-10): a message is in the language of its source and nothing is
+  translated; the release notes are usually English, "das passt so".
 - `relay`: how the relay tells the bot's posts from the owner's; edits (the intent rules out
   following deletions and says nothing about edits).
 - `pictures`: alternative text, which Telegram does not have; a picture over Bluesky's limit.
