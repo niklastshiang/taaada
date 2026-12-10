@@ -1,0 +1,126 @@
+# Announces a release of the calling repository on Telegram. Called from a project's workflow;
+# see SPEC-announce-release.md ("Interface", "Behaviour that keeps it safe").
+#   prepare: no secret; reads the release, renders it, checks the parts.
+#   send:    environment `announce`; the only job that holds the bot's token and the channel.
+# Both jobs run Taaada from a checkout at the commit the caller pinned, with its runtime packages
+# installed from requirements.txt by hash. No third-party action is used anywhere.
+name: announce-release
+
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: The project's name as it appears in the announcement
+        type: string
+        required: true
+    secrets:
+      TELEGRAM_BOT_TOKEN:
+        required: true
+      TELEGRAM_CHANNEL:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.own-commit.outputs.sha }}
+      parts: ${{ steps.prepare.outputs.parts }}
+    steps:
+      - name: Learn the commit of this called workflow
+        id: own-commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_URL: ${{ github.api_url }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          sha=$(curl -fsS \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$API_URL/repos/$REPOSITORY/actions/runs/$RUN_ID" \
+            | jq -r '.referenced_workflows[]
+                | select(.path | startswith("niklastshiang/taaada/.github/workflows/announce-release.yml@"))
+                | .sha')
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "error: the run does not name exactly one commit of announce-release.yml" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out Taaada at that commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: niklastshiang/taaada
+          ref: ${{ steps.own-commit.outputs.sha }}
+          persist-credentials: false
+
+      - name: Require the runner's Python 3.14
+        run: |
+          python3 -c 'import sys; raise SystemExit(sys.version_info[:2] != (3, 14))' || {
+            echo "error: the runner's python3 is not 3.14; Taaada needs 3.14" >&2
+            exit 1
+          }
+
+      - name: Install the runtime packages, by hash
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes --only-binary :all: -r requirements.txt
+
+      - name: Prepare the parts
+        id: prepare
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PROJECT: ${{ inputs.project }}
+          PYTHONPATH: src
+        run: |
+          set -euo pipefail
+          .venv/bin/python -m taaada announce-release prepare \
+            --repository="$REPOSITORY" --tag="$TAG" --project="$PROJECT" > parts.json
+          echo "parts=$(base64 -w0 parts.json)" >> "$GITHUB_OUTPUT"
+
+  send:
+    needs: prepare
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: announce
+    steps:
+      - name: Check out Taaada at the commit prepare used
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: niklastshiang/taaada
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Require the runner's Python 3.14
+        run: |
+          python3 -c 'import sys; raise SystemExit(sys.version_info[:2] != (3, 14))' || {
+            echo "error: the runner's python3 is not 3.14; Taaada needs 3.14" >&2
+            exit 1
+          }
+
+      - name: Install the runtime packages, by hash
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes --only-binary :all: -r requirements.txt
+
+      - name: Send the parts
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
+          PARTS: ${{ needs.prepare.outputs.parts }}
+          PYTHONPATH: src
+        run: |
+          set -euo pipefail
+          printf '%s' "$PARTS" | base64 -d > parts.json
+          .venv/bin/python -m taaada announce-release send \
+            --channel="$TELEGRAM_CHANNEL" --parts parts.json
