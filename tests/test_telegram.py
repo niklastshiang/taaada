@@ -1,7 +1,17 @@
 """Tests for `telegram`: rendering blocks as Telegram's HTML style, and the client."""
 
+import json
+import traceback
+from collections.abc import Callable
+
+import httpx
+import pytest
+
 from taaada.split import Block, Run, Style
-from taaada.telegram import render
+from taaada.telegram import TelegramClient, TelegramError, render
+
+TOKEN = "123456:TEST-not-a-real-token"  # obviously fake; no test reaches the network
+Handler = Callable[[httpx.Request], httpx.Response]
 
 
 def paragraph(*runs: Run) -> Block:
@@ -203,3 +213,230 @@ def test_render_never_starts_or_ends_with_white_space() -> None:
     blocks = [paragraph(Run("  a")), paragraph(Run("b  "))]
     result = render(blocks)
     assert result == result.strip()
+
+
+# Sending: the request
+
+
+def sent_message(message_id: int = 7) -> httpx.Response:
+    return httpx.Response(200, json={"ok": True, "result": {"message_id": message_id}})
+
+
+def error_answer(status: int, code: int, description: str) -> httpx.Response:
+    return httpx.Response(
+        status, json={"ok": False, "error_code": code, "description": description}
+    )
+
+
+def make_client(handler: Handler) -> TelegramClient:
+    return TelegramClient(httpx.Client(transport=httpx.MockTransport(handler)), TOKEN)
+
+
+def record(answer: httpx.Response) -> tuple[TelegramClient, list[httpx.Request]]:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return answer
+
+    return make_client(handler), requests
+
+
+def body_of(request: httpx.Request) -> dict[str, object]:
+    body: dict[str, object] = json.loads(request.content)
+    return body
+
+
+def test_send_message_posts_to_the_send_message_method_of_the_bot() -> None:
+    client, requests = record(sent_message())
+    client.send_message(-1001, "hi")
+    [request] = requests
+    assert request.method == "POST"
+    assert str(request.url) == f"https://api.telegram.org/bot{TOKEN}/sendMessage"
+
+
+def test_send_message_sends_a_json_body_with_exactly_the_documented_fields() -> None:
+    client, requests = record(sent_message())
+    client.send_message(-1001, "<b>hi</b>")
+    [request] = requests
+    assert request.headers["content-type"] == "application/json"
+    assert body_of(request) == {
+        "chat_id": -1001,
+        "text": "<b>hi</b>",
+        "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+    }
+
+
+def test_send_message_sends_a_channel_name_as_a_string() -> None:
+    client, requests = record(sent_message())
+    client.send_message("@my_channel", "hi")
+    assert body_of(requests[0])["chat_id"] == "@my_channel"
+
+
+def test_send_message_leaves_the_preview_enabled_when_asked_for_one() -> None:
+    client, requests = record(sent_message())
+    client.send_message(1, "hi", link_preview=True)
+    assert "link_preview_options" not in body_of(requests[0])
+
+
+def test_send_message_asks_for_no_sound_only_when_silent() -> None:
+    client, requests = record(sent_message())
+    client.send_message(1, "hi", silent=True)
+    client.send_message(1, "hi", silent=False)
+    assert body_of(requests[0])["disable_notification"] is True
+    assert "disable_notification" not in body_of(requests[1])
+
+
+def test_send_message_gives_every_request_a_timeout_of_30_seconds() -> None:
+    client, requests = record(sent_message())
+    client.send_message(1, "hi")
+    timeout = requests[0].extensions["timeout"]
+    assert timeout == {"connect": 30.0, "read": 30.0, "write": 30.0, "pool": 30.0}
+
+
+def test_send_message_returns_the_id_of_the_sent_message() -> None:
+    client, _ = record(sent_message(4711))
+    assert client.send_message(1, "hi") == 4711
+
+
+def test_send_message_sends_the_text_it_is_given_unchanged() -> None:
+    client, requests = record(sent_message())
+    text = 'line\n\n<i>é😀</i> &amp; "quoted"'
+    client.send_message(1, text)
+    assert body_of(requests[0])["text"] == text
+
+
+# Sending: answers that are not a success (rule 8)
+
+
+def test_an_answer_with_ok_false_raises_with_the_code_and_the_description() -> None:
+    client, requests = record(error_answer(400, 400, "Bad Request: chat not found"))
+    with pytest.raises(TelegramError) as caught:
+        client.send_message("@nowhere", "hi")
+    assert caught.value.error_code == 400
+    assert caught.value.description == "Bad Request: chat not found"
+    assert "400" in str(caught.value)
+    assert "Bad Request: chat not found" in str(caught.value)
+    assert len(requests) == 1
+
+
+def test_an_error_answer_without_a_code_takes_the_http_status() -> None:
+    client, _ = record(httpx.Response(403, json={"ok": False, "description": "Forbidden"}))
+    with pytest.raises(TelegramError) as caught:
+        client.send_message(1, "hi")
+    assert caught.value.error_code == 403
+    assert caught.value.description == "Forbidden"
+
+
+def test_an_answer_that_is_not_json_raises_without_the_raw_response() -> None:
+    client, _ = record(httpx.Response(200, text="<html>secret raw body</html>"))
+    with pytest.raises(TelegramError) as caught:
+        client.send_message(1, "hi")
+    assert "secret raw body" not in str(caught.value)
+    assert "unexpected answer" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [1, 2],
+        {"ok": True},
+        {"ok": True, "result": "text"},
+        {"ok": True, "result": {"message_id": "7"}},
+        {"ok": True, "result": {"message_id": True}},
+        {"ok": "yes", "result": {"message_id": 7}},
+        {},
+    ],
+)
+def test_an_answer_of_an_unexpected_shape_raises_telegram_error(payload: object) -> None:
+    client, _ = record(httpx.Response(200, json=payload))
+    with pytest.raises(TelegramError, match="unexpected answer"):
+        client.send_message(1, "hi")
+
+
+def test_an_error_answer_with_odd_fields_still_raises_telegram_error() -> None:
+    odd = {"ok": False, "error_code": "x", "description": 5}
+    client, _ = record(httpx.Response(400, json=odd))
+    with pytest.raises(TelegramError) as caught:
+        client.send_message(1, "hi")
+    assert caught.value.error_code == 400
+    assert caught.value.description is None
+
+
+# Sending: the token stays out of everything (rule 9)
+
+
+def everything_printed(error: BaseException, client: TelegramClient) -> str:
+    return "\n".join(
+        [
+            str(error),
+            repr(error),
+            repr(client),
+            str(client),
+            "".join(traceback.format_exception(error)),
+            repr(error.args),
+            repr(error.__dict__),
+        ]
+    )
+
+
+def raise_from(error: Callable[[httpx.Request], Exception]) -> Handler:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise error(request)
+
+    return handler
+
+
+NETWORK_FAILURES = {
+    "connect error": lambda r: httpx.ConnectError("no route", request=r),
+    "connect error that names the address": lambda r: httpx.ConnectError(f"to {r.url}", request=r),
+    "read timeout": lambda r: httpx.ReadTimeout(f"slow {r.url}", request=r),
+    "write timeout": lambda r: httpx.WriteTimeout("slow", request=r),
+    "connect timeout": lambda r: httpx.ConnectTimeout("slow", request=r),
+    "protocol error": lambda r: httpx.RemoteProtocolError(f"bad {r.url}", request=r),
+    "invalid url": lambda r: httpx.InvalidURL(f"bad {r.url}"),
+    "plain error": lambda r: RuntimeError(f"broke at {r.url}"),
+}
+
+
+@pytest.mark.parametrize("name", NETWORK_FAILURES)
+def test_a_failed_request_raises_telegram_error_with_no_token_and_no_chained_error(
+    name: str,
+) -> None:
+    client = make_client(raise_from(NETWORK_FAILURES[name]))
+    with pytest.raises(TelegramError) as caught:
+        client.send_message(1, "hi")
+    error = caught.value
+    assert TOKEN not in everything_printed(error, client)
+    assert "123456" not in everything_printed(error, client)
+    assert error.__cause__ is None
+    assert error.__context__ is None
+
+
+def test_a_failed_request_says_what_kind_of_failure_it_was() -> None:
+    client = make_client(raise_from(NETWORK_FAILURES["read timeout"]))
+    with pytest.raises(TelegramError, match="ReadTimeout"):
+        client.send_message(1, "hi")
+
+
+def test_an_error_answer_keeps_the_token_out_even_if_telegram_echoes_it() -> None:
+    answer = error_answer(400, 400, f"Bad Request: bot{TOKEN} is odd")
+    client, _ = record(answer)
+    with pytest.raises(TelegramError) as caught:
+        client.send_message(1, "hi")
+    assert TOKEN not in everything_printed(caught.value, client)
+    assert "Bad Request" in str(caught.value)
+
+
+def test_an_unexpected_answer_keeps_the_token_out() -> None:
+    client, _ = record(httpx.Response(200, text=f"echo {TOKEN}"))
+    with pytest.raises(TelegramError) as caught:
+        client.send_message(1, "hi")
+    assert TOKEN not in everything_printed(caught.value, client)
+
+
+def test_the_repr_of_the_client_does_not_show_the_token() -> None:
+    client = make_client(lambda request: sent_message())
+    assert TOKEN not in repr(client)
+    assert repr(client) == "TelegramClient(...)"

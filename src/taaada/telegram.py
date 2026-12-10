@@ -1,6 +1,9 @@
 """A small client for the Telegram Bot API, and the blocks of `split` as Telegram's HTML style."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+
+import httpx
 
 from taaada.split import Block, Run, Style
 
@@ -75,3 +78,111 @@ def render(blocks: Sequence[Block]) -> str:
     result never starts or ends with white space.
     """
     return "\n\n".join(_render_block(block) for block in blocks if block.text.strip())
+
+
+API = "https://api.telegram.org"
+TIMEOUT = 30.0
+"""Seconds every request may take, for each of connecting, writing, reading and the pool."""
+
+
+class TelegramError(Exception):
+    """What Telegram answered, or why it could not be asked. It holds no token and no raw
+    response, and the address of a request is never part of it."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        error_code: int | None = None,
+        description: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+        self.description = description
+
+
+@dataclass(frozen=True)
+class _Reply:
+    """An answer of Telegram: the HTTP status and the JSON object in its body, if any."""
+
+    status: int
+    data: dict[str, object] | None
+
+
+@dataclass(frozen=True)
+class _NoAnswer:
+    """A request that got no answer; `reason` is the kind of failure, never its message."""
+
+    reason: str
+
+
+def _read(response: httpx.Response) -> _Reply:
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    return _Reply(response.status_code, data if isinstance(data, dict) else None)
+
+
+class TelegramClient:
+    """Sends messages through the Bot API, with an `httpx.Client` and the bot's token."""
+
+    def __init__(self, http: httpx.Client, token: str) -> None:
+        self._http = http
+        self._token = token
+
+    def __repr__(self) -> str:
+        return "TelegramClient(...)"
+
+    def _post(self, method: str, body: dict[str, object]) -> _Reply | _NoAnswer:
+        """One request. No `httpx` error gets out: its message and its request carry the
+        address, which holds the token. The failure is told by its type only, and what is
+        raised is raised outside the `except`, so nothing is chained."""
+        url = f"{API}/bot{self._token}/{method}"
+        reason: str
+        try:
+            response = self._http.post(url, json=body, timeout=TIMEOUT)
+        except Exception as error:
+            reason = type(error).__name__
+        else:
+            return _read(response)
+        return _NoAnswer(reason)
+
+    def _error(self, reply: _Reply) -> TelegramError:
+        data = reply.data or {}
+        code = data.get("error_code")
+        description = data.get("description")
+        error_code = code if isinstance(code, int) and not isinstance(code, bool) else reply.status
+        text = description.replace(self._token, "[token]") if isinstance(description, str) else None
+        return TelegramError(
+            f"Telegram answered {error_code}: {text}", error_code=error_code, description=text
+        )
+
+    def send_message(
+        self,
+        chat: int | str,
+        html: str,
+        *,
+        silent: bool = False,
+        link_preview: bool = False,
+    ) -> int:
+        """Send `html` (Telegram's HTML style) to `chat`, a number or `@name`; the message's id.
+
+        Raises `TelegramError`, which holds no token.
+        """
+        body: dict[str, object] = {"chat_id": chat, "text": html, "parse_mode": "HTML"}
+        if not link_preview:
+            body["link_preview_options"] = {"is_disabled": True}
+        if silent:
+            body["disable_notification"] = True
+        reply = self._post("sendMessage", body)
+        if isinstance(reply, _NoAnswer):
+            raise TelegramError(f"could not reach Telegram: {reply.reason}")
+        data = reply.data
+        if data is not None and data.get("ok") is False:
+            raise self._error(reply)
+        result = data.get("result") if data is not None and data.get("ok") is True else None
+        message_id = result.get("message_id") if isinstance(result, dict) else None
+        if isinstance(message_id, int) and not isinstance(message_id, bool):
+            return message_id
+        raise TelegramError(f"unexpected answer from Telegram (HTTP {reply.status})")
