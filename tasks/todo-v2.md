@@ -26,12 +26,16 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
   - Files: `src/taaada/relay/__init__.py`, `read.py`, its two test files.
   - Note: `split`'s `Run` has a link; a tag is new. Where a tag lives (a run attribute or a style)
     is decided in this task, without changing what `split` does with links.
-- [ ] **relay-2: Mastodon's measure and text** (S)
+- [x] **relay-2: Mastodon's measure and text** (S): done 2026-12-10, with relay-3 (one agent,
+  shared `thread.py` for the numbers).
   - Acceptance: *Measuring* (Mastodon) and *Writing* (Mastodon): plain text, `text (URL)`,
     `> ` for quotes, the number line; the measure never counts less than Mastodon (property).
   - Verify: `uv run --locked pytest -q tests/test_relay_mastodon_text.py`
   - Depends on: split-6, relay-1.
-- [ ] **relay-3: Bluesky's measure, text and facets** (M)
+- [x] **relay-3: Bluesky's measure, text and facets** (M): done 2026-12-10; mutation score 96.7 %.
+  Noticed, not changed: a quote cut in the middle of a line loses `> ` on the second piece;
+  very many short addresses can leave no room and `split` raises `ValueError`, which the loop
+  (relay-8) has to turn into a report instead of a crash.
   - Acceptance: *Measuring* (Bluesky) and *Writing* (Bluesky): link and tag facets with UTF-8
     byte offsets that point at exactly their words, after emoji and umlauts (property); both
     limits hold for every part (property).
