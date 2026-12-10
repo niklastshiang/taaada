@@ -162,7 +162,13 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ## Phase 3: the workflow, and the two projects
 
-- [ ] **announce-release-8: The workflow other repositories call** (M)
+- [x] **announce-release-8: The workflow other repositories call** (M): done 2026-12-10, `e420899`.
+  In `niklastshiang/taaada-trial`, pinned to that commit: publishing release `v5` posted it to the
+  test channel ([48621939712](https://github.com/niklastshiang/taaada-trial/actions/runs/48621939712)),
+  and so did a start by hand for `v5` ([48622100000](https://github.com/niklastshiang/taaada-trial/actions/runs/48622100000));
+  neither log holds the token or the channel. A release on an older tag starts nothing: GitHub
+  reads the calling workflow from the tag's commit. The trial workflow exists only on the branch
+  `trial`, never on `main`; the branch goes when the owner says (with the scratch repository).
   - Acceptance: `.github/workflows/announce-release.yml` with the jobs `prepare` (no secret) and
     `send` (environment `announce`), built the way the trials showed; `contents: read` only; no
     third-party action in `send`; the trial workflow is removed. Started by hand in the scratch
