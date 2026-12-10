@@ -2,10 +2,10 @@
   "device": "bluefin",
   "days": {
     "2026-12-10": {
-      "active_minutes": 271,
+      "active_minutes": 412,
       "models": {
         "<synthetic>": {
-          "responses": 2,
+          "responses": 4,
           "input": 0,
           "output": 0,
           "cache_read": 0,
@@ -19,11 +19,11 @@
           "cache_write": 459525
         },
         "claude-haiku-5-5": {
-          "responses": 41,
-          "input": 88,
-          "output": 39039,
-          "cache_read": 795886,
-          "cache_write": 540760
+          "responses": 57,
+          "input": 120,
+          "output": 56154,
+          "cache_read": 1541869,
+          "cache_write": 602160
         },
         "claude-haiku-5-5 (long prompt)": {
           "responses": 5,
@@ -33,18 +33,18 @@
           "cache_write": 112176
         },
         "claude-opus-5-5": {
-          "responses": 127,
-          "input": 304,
-          "output": 79322,
-          "cache_read": 16265043,
-          "cache_write": 179768
+          "responses": 254,
+          "input": 642,
+          "output": 176124,
+          "cache_read": 47949825,
+          "cache_write": 435637
         },
         "claude-sonnet-5-5": {
-          "responses": 352,
-          "input": 718,
-          "output": 352191,
-          "cache_read": 24832500,
-          "cache_write": 1060220
+          "responses": 560,
+          "input": 1162,
+          "output": 579871,
+          "cache_read": 38232485,
+          "cache_write": 2090754
         }
       }
     }
