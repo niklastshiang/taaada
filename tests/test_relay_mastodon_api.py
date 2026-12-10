@@ -468,3 +468,39 @@ def test_a_failing_transport_that_names_the_token_leaves_no_chain() -> None:
     assert caught.value.__cause__ is None
     assert caught.value.__context__ is None
     assert TOKEN not in everything_about(caught.value)
+
+
+# survivors of the mutation run
+
+
+def test_only_slashes_are_cut_from_the_end_of_the_base_url() -> None:
+    client, seen = make(answering(200, {"id": "1"}), base_url="https://server.example/mX//")
+    client.post("x", None, "k")
+    assert str(seen[0].url) == "https://server.example/mX/api/v1/statuses"
+
+
+@pytest.mark.parametrize("status", [400, 401, 429, 500])
+def test_every_status_from_400_up_is_a_refusal_with_the_servers_reason(status: int) -> None:
+    error = failing(status)
+    assert error.reason == "nope"
+    assert str(error) == f"Mastodon answered {status}: nope"
+
+
+def test_a_status_below_400_is_an_answer() -> None:
+    client, _ = make(answering(399, {"id": "7"}))
+    assert client.post("x", None, "k") == "7"
+
+
+def test_the_token_in_a_reason_is_replaced_by_a_marker() -> None:
+    client, _ = make(answering(422, {"error": f"bad {TOKEN} here"}))
+    with pytest.raises(MastodonError) as caught:
+        client.post("hi", None, "k")
+    assert caught.value.reason == "bad [token] here"
+
+
+def test_the_header_names_go_out_as_the_api_documents_them() -> None:
+    client, seen = make(answering(200, {"id": "1"}))
+    client.post("x", None, "k")
+    names = [name for name, _ in seen[0].headers.raw]
+    assert b"Authorization" in names
+    assert b"Idempotency-Key" in names

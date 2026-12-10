@@ -3,6 +3,8 @@
 import json
 import os
 import stat
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -264,3 +266,136 @@ def test_load_unreadable_file(tmp_path: Path) -> None:
 def test_public_names() -> None:
     assert state_module.NETWORKS == ("mastodon", "bluesky")
     assert Post(1).progress("bluesky") == Progress()
+
+
+# survivors of the mutation run
+
+
+def test_progress_and_changes_address_each_network_on_its_own() -> None:
+    s = add_post(State(), 1, 1)
+    s = record_report(s, 1, "bluesky", "failed")
+    s = mark(s, 1, "bluesky", "given_up")
+    assert s.posts[1].mastodon == Progress()
+    assert s.posts[1].bluesky == Progress(status="given_up", last_report="failed")
+    assert s.posts[1].progress("bluesky") is s.posts[1].bluesky
+    assert s.posts[1].progress("mastodon") is s.posts[1].mastodon
+    s = record_report(s, 1, "mastodon", "late")
+    assert s.posts[1].mastodon == Progress(last_report="late")
+    assert s.posts[1].bluesky.last_report == "failed"
+    s = mark(s, 1, "mastodon", "done")
+    assert s.posts[1].mastodon == Progress(status="done", last_report="late")
+
+
+def test_the_file_text_is_indented_sorted_and_ends_with_a_newline() -> None:
+    s = add_post(State(offset=3), 100, 3)
+    s = add_post(s, 20, 4)
+    text = to_json(s)
+    assert text.endswith("}\n")
+    lines = text.splitlines()
+    assert lines[1] == '  "offset": 3,'
+    assert lines[2] == '  "posts": {'
+    assert lines[3] == '    "100": {'  # keys sort as text
+    assert text.index('"bluesky"') < text.index('"mastodon"')
+    assert text.index('"first_failure"') < text.index('"last_report"') < text.index('"parts"')
+    assert text.index('"posts"') < text.index('"version"')
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d.pop("version"), r"^file: missing 'version'$"),
+        (lambda d: d.update(version="1"), r"^file: 'version' has the wrong type$"),
+        (lambda d: d.update(version=2), r"^file: unknown version$"),
+        (lambda d: d.pop("posts"), r"^file: missing 'posts'$"),
+        (lambda d: d.update(posts=[]), r"^file: 'posts' has the wrong type$"),
+        (lambda d: d.pop("offset"), r"^file: missing 'offset'$"),
+        (lambda d: d.update(offset="0"), r"^file: 'offset' has the wrong type$"),
+        (lambda d: d["posts"].update(abc={}), r"^post abc: the key is not a message id$"),
+        (lambda d: d["posts"]["100"].pop("update_id"), r"^post 100: missing 'update_id'$"),
+        (lambda d: d["posts"]["100"].pop("mastodon"), r"^post 100: missing 'mastodon'$"),
+        (
+            lambda d: d["posts"]["100"].update(bluesky=1),
+            r"^post 100: 'bluesky' has the wrong type$",
+        ),
+        (lambda d: d["posts"]["100"].pop("bluesky"), r"^post 100: missing 'bluesky'$"),
+        (
+            lambda d: d["posts"]["100"]["mastodon"].pop("status"),
+            r"^post 100, mastodon: missing 'status'$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["bluesky"].update(status="finished"),
+            r"^post 100, bluesky: unknown status$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["mastodon"].update(parts={}),
+            r"^post 100, mastodon: 'parts' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["mastodon"].update(parts=[{"cid": None}]),
+            r"^post 100, mastodon: missing 'ref'$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["mastodon"].update(parts=[{"ref": "a"}]),
+            r"^post 100, mastodon: missing 'cid'$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["bluesky"].update(first_failure="now"),
+            r"^post 100, bluesky: 'first_failure' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["bluesky"].update(last_report=5),
+            r"^post 100, bluesky: 'last_report' has the wrong type$",
+        ),
+    ],
+)
+def test_a_corrupt_file_says_where_and_why(mutate: Callable[[Any], object], message: str) -> None:
+    data = valid()
+    mutate(data)
+    with pytest.raises(StateError, match=message):
+        from_json(json.dumps(data))
+
+
+def test_text_that_is_not_json_says_so() -> None:
+    with pytest.raises(StateError, match=r"^not valid JSON: "):
+        from_json("{broken")
+
+
+def run_in_ascii_locale(code: str, path: Path) -> None:
+    """Run `code` (which gets `path`) in a Python whose default text encoding is not UTF-8."""
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(sys.path),
+        "LC_ALL": "C",
+        "PYTHONUTF8": "0",
+        "PYTHONCOERCECLOCALE": "0",
+    }
+    subprocess.run([sys.executable, "-X", "utf8=0", "-c", code, str(path)], env=env, check=True)
+
+
+def test_a_file_in_utf8_loads_whatever_the_locale(tmp_path: Path) -> None:
+    """A hand-edited file may hold raw UTF-8 (the program itself writes ASCII escapes)."""
+    path = tmp_path / "state.json"
+    report = "gr\u00f6\u00dfe \u4e2d\U0001f642"
+    s = record_report(add_post(State(), 1, 1), 1, "mastodon", report)
+    path.write_bytes(json.dumps(json.loads(to_json(s)), ensure_ascii=False).encode("utf-8"))
+    assert load(path) == s
+    run_in_ascii_locale(
+        "import sys\nfrom pathlib import Path\nfrom taaada.relay.state import load, save\n"
+        "p = Path(sys.argv[1])\nsave(p.with_name('b.json'), load(p))\n",
+        path,
+    )
+    assert load(tmp_path / "b.json") == s
+
+
+def test_a_failed_save_raises_the_original_error_even_if_the_temp_file_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.json"
+
+    def crash(source: str | os.PathLike[str], *_: object) -> None:
+        Path(source).unlink()
+        raise OSError("power cut")
+
+    monkeypatch.setattr(os, "replace", crash)
+    with pytest.raises(OSError, match="power cut"):
+        save(path, State())
