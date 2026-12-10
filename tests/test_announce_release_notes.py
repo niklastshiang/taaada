@@ -1,8 +1,10 @@
 """Tests for `announce_release.notes`: GitHub's rendered release notes (HTML) as blocks."""
 
+from pathlib import Path
+
 import pytest
 
-from taaada.announce_release.notes import blocks_from_html
+from taaada.announce_release.notes import MAX_DEPTH, blocks_from_html
 from taaada.split import Block, Run, Style
 
 BOLD = frozenset({Style.BOLD})
@@ -599,3 +601,102 @@ def test_a_table_without_rows_keeps_its_text() -> None:
 
 def test_text_that_is_only_white_space_of_any_kind_is_no_block() -> None:
     assert blocks_from_html("<p>\x1f\u00a0</p><h2>\x1f</h2><blockquote>\x1f</blockquote>") == []
+
+
+# The notes of release 17 of Stickler, as GitHub rendered them (recorded in tests/data)
+
+
+def test_the_recorded_notes_of_stickler_release_17_become_these_blocks() -> None:
+    html = (Path(__file__).parent / "data" / "stickler-v17-notes.html").read_text(encoding="utf-8")
+    code = frozenset({Style.CODE})
+    bold_code = BOLD | code
+    compare = "https://github.com/niklastshiang/stickler/compare/v16...v17"
+    assert blocks_from_html(html) == [
+        paragraph(
+            Run("Stickler is ready for FlatPark, a Flatpak remote that installs the official "),
+            Run(".deb", code),
+            Run(" and keeps it up to date ("),
+            Run(
+                "how to install",
+                frozenset(),
+                "https://github.com/niklastshiang/stickler#-install-the-app",
+            ),
+            Run("). Nothing changes for an installed Stickler."),
+        ),
+        paragraph(Run("Changed", BOLD)),
+        paragraph(
+            Run("• "),
+            Run('"Check for Updates…" in a Flatpak from a remote', BOLD),
+            Run(" says that your Software app or "),
+            Run("flatpak update", code),
+            Run(
+                ' brings the new release, and offers "Close" only, instead of naming a file to'
+                " download. The "
+            ),
+            Run(".flatpak", code),
+            Run(" file from this page behaves as before."),
+        ),
+        paragraph(Run("Fixed", BOLD)),
+        paragraph(
+            Run("• "),
+            Run("The ", BOLD),
+            Run(".deb", bold_code),
+            Run(" unpacked somewhere else than ", BOLD),
+            Run("/usr", bold_code),
+            Run(" finds its translations and icons."),
+        ),
+        paragraph(Run("Full changelog:", BOLD), Run(" "), Run("v16...v17", frozenset(), compare)),
+    ]
+
+
+# What the mutation run showed was not pinned yet
+
+
+def test_the_letter_x_is_not_white_space() -> None:
+    assert texts("<p>X X</p>") == ["X X"]
+
+
+def test_a_line_break_inside_a_link_stays_in_the_link() -> None:
+    html = '<p><a href="https://a.x/">a<br>b</a></p>'
+    assert blocks_from_html(html) == [paragraph(Run("a\nb", frozenset(), "https://a.x/"))]
+
+
+def test_a_list_inside_a_div_or_a_paragraph_of_an_item_is_nested_one_level() -> None:
+    assert texts("<ul><li>a<div><ul><li>b</li></ul></div></li></ul>") == ["• a\n    • b"]
+    assert texts("<ul><li>a<p><ol><li>b</li></ol></p></li></ul>") == ["• a\n    1. b"]
+
+
+def test_a_list_inside_a_table_without_rows_inside_an_item_is_nested_one_level() -> None:
+    assert texts("<ul><li>a<table><ul><li>b</li></ul></table></li></ul>") == ["• a\n    • b"]
+
+
+def test_a_list_inside_a_div_that_is_not_a_code_block_is_nested_one_level() -> None:
+    html = '<ul><li>a<div class="highlight"><ul><li>b</li></ul></div></li></ul>'
+    assert texts(html) == ["• a\n    • b"]
+
+
+def test_a_checkbox_of_a_nested_numbered_list_does_not_make_the_outer_item_a_task() -> None:
+    html = "<ul><li>a<ol><li><input type=checkbox checked> b</li></ol></li></ul>"
+    assert texts(html) == ["• a\n    ☑ b"]
+
+
+def test_a_checkbox_after_text_in_the_item_is_found() -> None:
+    assert texts("<ul><li>x <input type=checkbox checked></li></ul>") == ["☑ x"]
+
+
+def test_an_input_without_a_type_is_not_a_checkbox() -> None:
+    assert texts("<ul><li><input> a</li></ul>") == ["• a"]
+
+
+def test_a_code_block_class_that_is_only_the_prefix_names_no_language() -> None:
+    assert blocks_from_html('<pre><code class="language-">x</code></pre>')[0].language is None
+    html = '<div class="highlight highlight-source-"><pre>x</pre></div>'
+    assert blocks_from_html(html) == [Block("preformatted", (Run("x"),))]
+
+
+def test_elements_nest_up_to_the_depth_the_tree_allows_and_no_deeper() -> None:
+    inside = "<b>x</b>y"
+    assert blocks_from_html("<div>" * (MAX_DEPTH - 2) + inside) == [
+        paragraph(Run("x", BOLD), Run("y"))
+    ]
+    assert blocks_from_html("<div>" * (MAX_DEPTH - 1) + inside) == [paragraph(Run("xy"))]

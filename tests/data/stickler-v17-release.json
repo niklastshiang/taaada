@@ -1,0 +1,7 @@
+{
+  "tag_name": "v17",
+  "name": "Release 17",
+  "body": "Stickler is ready for FlatPark, a Flatpak remote that installs the official `.deb` and keeps it up to date ([how to install](https://github.com/niklastshiang/stickler#-install-the-app)). Nothing changes for an installed Stickler.\n\n### Changed\n- **\"Check for Updates…\" in a Flatpak from a remote** says that your Software app or `flatpak update` brings the new release, and offers \"Close\" only, instead of naming a file to download. The `.flatpak` file from this page behaves as before.\n\n### Fixed\n- **The `.deb` unpacked somewhere else than `/usr`** finds its translations and icons.\n\n**Full changelog:** https://github.com/niklastshiang/stickler/compare/v16...v17\n",
+  "html_url": "https://github.com/niklastshiang/stickler/releases/tag/v17",
+  "prerelease": false
+}

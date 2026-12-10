@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 
 from taaada.split import Block, BlockKind, Run, Style
 
-MAX_DEPTH = 100
+MAX_DEPTH = 32
 """How deep elements nest in the tree; further start tags are not opened, so that nothing
 recurses without an end."""
 
@@ -231,8 +231,8 @@ def _start(node: Node) -> int:
     """The number an ordered list starts at: its `start`, or 1 if that is not a number
     between 0 and a billion."""
     try:
-        number = int(node.attrs.get("start", "1"))
-    except ValueError:
+        number = int(node.attrs["start"])
+    except KeyError, ValueError:
         return 1
     return number if 0 <= number < FIRST_NUMBER_LIMIT else 1
 

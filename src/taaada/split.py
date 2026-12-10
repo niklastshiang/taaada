@@ -174,9 +174,7 @@ def _holds(blocks: Sequence[Block], most: int | None, count: CountStretches | No
 
 def _cut_by_stretches(block: Block, most: int, count: CountStretches) -> list[Block]:
     """The block cut between two runs into pieces that each hold at most `most` stretches, each
-    piece as long as it can be. No text is dropped. The block itself if it holds no more."""
-    if count([block]) <= most:
-        return [block]
+    piece as long as it can be. No text is dropped; a block that holds no more is one piece."""
     pieces: list[Block] = []
     start = 0
     while start < len(block.runs):

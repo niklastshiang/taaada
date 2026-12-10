@@ -557,9 +557,10 @@ def test_the_reserve_shortens_the_first_piece_of_a_block_cut_by_stretches() -> N
 
 
 def test_a_second_limit_needs_its_counter_and_a_counter_needs_its_limit() -> None:
-    with pytest.raises(ValueError, match="together"):
+    said = "max_stretches and count_stretches are given together"
+    with pytest.raises(ValueError, match=said):
         split([paragraph("a")], 10, len, max_stretches=1)
-    with pytest.raises(ValueError, match="together"):
+    with pytest.raises(ValueError, match=said):
         split([paragraph("a")], 10, len, count_stretches=count_formatted_runs)
 
 
@@ -574,3 +575,16 @@ def test_a_single_run_with_more_stretches_than_the_second_limit_is_an_error() ->
 
     with pytest.raises(ValueError, match="run"):
         split([paragraph("a")], 10, len, max_stretches=1, count_stretches=two_each)
+
+
+def test_a_cut_by_stretches_takes_every_run_that_fits_not_every_other_one() -> None:
+    runs = (formatted("a"), Run(" "), Run(" "), formatted("b"))
+    assert split_by_stretches([Block("paragraph", runs)], 100, 1) == [
+        [Block("paragraph", runs[:3])],
+        [Block("paragraph", runs[3:])],
+    ]
+
+
+def test_a_later_part_has_the_whole_limit_for_the_blocks_that_follow_the_first_in_it() -> None:
+    blocks = [paragraph("a" * 8), paragraph("b" * 5), paragraph("c" * 3)]
+    assert split(blocks, 10, len, 2) == [[blocks[0]], [blocks[1], blocks[2]]]
