@@ -555,3 +555,203 @@ def test_no_room_on_bluesky_gives_up_on_it_and_reports(
 
 def test_the_relay_shows_nothing_of_its_parts_in_its_repr(tmp_path: Path) -> None:
     assert repr(rig(tmp_path).relay) == "Relay(...)"
+
+
+# --- killing mutants: exact texts, keys, boundaries, memory
+
+
+def bluesky_stalled(r: Rig) -> None:
+    """Bluesky fails once and is told to wait for a long time, so the post stays in the state."""
+    r.bluesky.script = [
+        BlueskyError("Bluesky answered 503", status=503, retryable=True, retry_after=10_000_000)
+    ]
+
+
+def test_an_update_without_an_id_is_logged_with_exactly_this_line(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.telegram.updates = [{"update_id": True}]
+    r.relay.step()
+    assert r.logs == ["ignored an update without an id"]
+
+
+def test_a_skip_is_kept_under_its_own_key_until_the_posts_before_it_are_done(
+    tmp_path: Path,
+) -> None:
+    r = rig(tmp_path)
+    r.mastodon.always = down()
+    r.telegram.updates = [channel_post(10, 5, "first"), channel_post(11, 6, "x", chat=-77)]
+    r.relay.step()
+    posts = r.state().posts
+    assert sorted(posts) == [-12, 5]
+    assert posts[-12].update_id == 11
+    assert posts[-12].mastodon.status == posts[-12].bluesky.status == "done"
+    assert "skipped update_id=11: other chat" in r.logs
+
+
+def test_posts_are_worked_in_the_order_of_their_updates(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.telegram.updates = [channel_post(10, 9, "older update"), channel_post(11, 5, "newer update")]
+    r.relay.step()
+    assert [p[0] for p in r.mastodon.posted] == ["older update", "newer update"]
+    assert [p[0].text for p in r.bluesky.posted] == ["older update", "newer update"]
+
+
+def test_a_waiting_post_stays_in_memory_when_telegram_does_not_send_it_again(
+    tmp_path: Path,
+) -> None:
+    r = rig(tmp_path)
+    r.mastodon.script = [down()]
+    r.telegram.updates = [channel_post(10, 5, "hello")]
+    r.relay.step()
+    r.telegram.updates = []
+    r.clock.now += 60
+    r.relay.step()
+    assert [p[0] for p in r.mastodon.posted] == ["hello"]
+    assert r.state().offset == 11
+
+
+def test_a_post_is_due_at_once_when_the_clock_reads_zero(tmp_path: Path) -> None:
+    r = rig(tmp_path, Clock(now=0.0))
+    r.telegram.updates = [channel_post(10, 5, "hello")]
+    r.relay.step()
+    assert [p[0] for p in r.mastodon.posted] == ["hello"]
+
+
+def test_no_room_is_reported_and_logged_with_exact_words(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.mastodon.limit = 3
+    bluesky_stalled(r)
+    r.telegram.updates = [channel_post(1, 5, "this will not fit")]
+    r.relay.step()
+    [(chat, html)] = [m for m in r.telegram.sent if m[1].startswith("Mastodon")]
+    assert chat == OWNER
+    assert html == (
+        'Mastodon: the post "this will not fit" refused, no retry: '
+        "no room: the reserve leaves no room: 7 of 3"
+    )
+    assert r.state().posts[5].mastodon.last_report == "refused"
+    assert r.state().posts[5].mastodon.status == "given_up"
+    [line] = [x for x in r.logs if x.startswith("gave up")]
+    assert line == (
+        "gave up message_id=5 network=mastodon parts=0: no room: the reserve leaves no room: 7 of 3"
+    )
+
+
+def test_no_room_on_bluesky_names_the_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_room(blocks: object) -> list[BlueskyPart]:
+        raise ValueError("too long for me")
+
+    monkeypatch.setattr("taaada.relay.loop.bluesky_parts", no_room)
+    r = rig(tmp_path)
+    r.telegram.updates = [channel_post(1, 5, "hi")]
+    r.relay.step()
+    [(_, html)] = r.telegram.sent
+    assert html == 'Bluesky: the post "hi" refused, no retry: no room: too long for me'
+
+
+def test_a_refusal_is_reported_once_with_its_word_and_kept_as_the_last_report(
+    tmp_path: Path,
+) -> None:
+    r = rig(tmp_path)
+    r.mastodon.always = refused()
+    bluesky_stalled(r)
+    r.telegram.updates = [channel_post(1, 5, "hello")]
+    r.relay.step()
+    assert r.state().posts[5].mastodon.last_report == "refused"
+    assert [m for m in r.telegram.sent if m[1].startswith("Mastodon")] == [
+        (OWNER, 'Mastodon: the post "hello" refused, no retry: Mastodon answered 401: bad token')
+    ]
+    assert r.logs.count("gave up message_id=5 network=mastodon parts=0: " + str(refused())) == 1
+
+
+def test_a_retryable_failure_is_logged_and_reported_in_exact_words(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.mastodon.script = [None, down(), down()]
+    r.telegram.updates = [channel_post(1, 5, LONG)]
+    r.relay.step()
+    assert r.state().posts[5].mastodon.last_report == "failed"
+    assert (
+        "failed message_id=5 network=mastodon parts=1 retry_in=60s: Mastodon answered 5xx" in r.logs
+    )
+    assert r.telegram.sent[0] == (
+        OWNER,
+        f'Mastodon: the post "{f"{A} {B} {C}"[:60]}" could not be posted, trying again: '
+        "Mastodon answered 5xx",
+    )
+
+
+def test_the_retry_schedule_starts_again_after_progress(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.mastodon.script = [None, down(), None, down(), None]
+    r.telegram.updates = [channel_post(1, 5, LONG)]
+    r.relay.step()
+    r.clock.now += 60
+    r.relay.step()
+    assert any("parts=2 retry_in=60s" in line for line in r.logs)
+    assert not any("retry_in=120s" in line for line in r.logs)
+
+
+def test_the_relayed_line_counts_the_parts(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.telegram.updates = [channel_post(1, 5, LONG)]
+    r.relay.step()
+    assert "relayed message_id=5 network=mastodon parts=3" in r.logs
+    assert "relayed message_id=5 network=bluesky parts=3" in r.logs
+
+
+def stalled_mastodon(tmp_path: Path, at: float) -> Rig:
+    r = rig(tmp_path)
+    r.mastodon.always = down()
+    bluesky_stalled(r)
+    r.telegram.updates = [channel_post(1, 5, "hello")]
+    r.relay.step()
+    r.clock.now = at
+    r.relay.step()
+    return r
+
+
+def test_it_keeps_trying_when_the_failures_are_one_second_short_of_24_hours(
+    tmp_path: Path,
+) -> None:
+    r = stalled_mastodon(tmp_path, 1_000_000 + 24 * 3600 - 1)
+    assert r.state().posts[5].mastodon.status == "pending"
+
+
+def test_it_gives_up_when_the_failures_are_exactly_24_hours_old(tmp_path: Path) -> None:
+    r = stalled_mastodon(tmp_path, 1_000_000 + 24 * 3600)
+    assert r.state().posts[5].mastodon.status == "given_up"
+    assert r.state().posts[5].mastodon.last_report == "given_up"
+    assert r.telegram.sent[-1] == (
+        OWNER,
+        'Mastodon: the post "hello" given up, it will not be posted: Mastodon answered 5xx',
+    )
+    assert "gave up message_id=5 network=mastodon parts=0: Mastodon answered 5xx" in r.logs
+
+
+def test_a_report_joins_the_blocks_with_one_space_and_collapses_white_space(
+    tmp_path: Path,
+) -> None:
+    r = rig(tmp_path)
+    r.mastodon.always = refused()
+    r.telegram.updates = [channel_post(1, 5, "one   two\n\nthree\nfour")]
+    r.relay.step()
+    [(_, html)] = r.telegram.sent
+    assert html.startswith('Mastodon: the post "one two three four" refused')
+
+
+def test_a_bluesky_thread_resumed_from_a_part_without_cid_uses_an_empty_cid(
+    tmp_path: Path,
+) -> None:
+    r = rig(tmp_path)
+    save(
+        r.path,
+        record_part(add_post(State(), 5, 10), 5, "bluesky", PostedPart("at://did/x/first")),
+    )
+    r.relay = restart(r.path, r.clock, r.telegram, r.mastodon, r.bluesky, r.logs)
+    r.telegram.updates = [channel_post(10, 5, LONG)]
+    r.relay.step()
+    _, _, _, root, parent = r.bluesky.posted[0]
+    assert root == Ref("at://did/x/first", "")
+    assert parent == Ref("at://did/x/first", "")

@@ -1,6 +1,8 @@
 """Tests for `announce_release.prepare`: a release as the parts of a Telegram announcement, and
 the command that writes them. GitHub is a `httpx.MockTransport`; nothing reaches the network."""
 
+import argparse
+import io
 import json
 import traceback
 from collections.abc import Callable
@@ -568,3 +570,90 @@ def test_the_network_objects_send_the_token_of_github_token_and_none_when_it_is_
     prepare.github_client().release_by_tag("o/r", "v1")
     assert seen[0].headers["Authorization"] == f"Bearer {TOKEN}"
     assert "Authorization" not in seen[1].headers
+
+
+# killing mutants: counting, exact messages and the exact document
+
+
+def test_a_code_tag_at_the_very_start_is_a_stretch_of_its_own() -> None:
+    check_part("<code>x</code>" + "<b>a</b>" * 99)
+    with pytest.raises(PartsError, match="101 formatted stretches"):
+        check_part("<code>x</code>" + "<b>a</b>" * 100)
+
+
+def test_the_characters_of_all_the_text_pieces_are_added_up() -> None:
+    check_part("a" * 4095 + "<b>b</b>")
+    with pytest.raises(PartsError, match="^a part has 4097 characters; Telegram allows 4096$"):
+        check_part("a" * 4096 + "<b>b</b>")
+
+
+def test_an_empty_part_says_so_in_exactly_these_words() -> None:
+    with pytest.raises(PartsError, match="^a part is empty$"):
+        check_part("<b></b>")
+
+
+def test_too_many_stretches_say_so_in_exactly_these_words() -> None:
+    with pytest.raises(
+        PartsError, match="^a part has 101 formatted stretches; Telegram keeps only 100$"
+    ):
+        check_part("".join(f"<b>{n}</b>" for n in range(101)))
+
+
+def test_the_document_is_indented_by_two_and_keeps_non_ascii_text() -> None:
+    assert parts_to_json(["é"]) == '{\n  "version": 1,\n  "parts": [\n    "é"\n  ]\n}\n'
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("not json", "the parts are not JSON"),
+        ("[]", 'the parts must be an object with "version" and "parts"'),
+        ('{"version": 1}', 'the parts must be an object with "version" and "parts"'),
+        ('{"version": 2, "parts": ["a"]}', "the format version must be 1"),
+        ('{"version": true, "parts": ["a"]}', "the format version must be 1"),
+        ('{"version": 1, "parts": []}', '"parts" must be a list with at least one part'),
+        ('{"version": 1, "parts": "a"}', '"parts" must be a list with at least one part'),
+        ('{"version": 1, "parts": ["a", ""]}', "part 2: a part is empty"),
+    ],
+)
+def test_a_refused_document_says_why_in_exactly_these_words(text: str, message: str) -> None:
+    with pytest.raises(PartsError) as caught:
+        parts_from_json(text)
+    assert str(caught.value) == message
+
+
+def test_a_blank_tag_or_project_is_refused_by_the_parser(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        cli.main([*COMMAND, "--tag", "  ", "--project", "Stickler"])
+    assert caught.value.code == 2
+    assert "--tag: must not be blank\n" in capsys.readouterr().err
+
+
+def test_the_command_writes_to_the_stream_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(prepare, "github_client", github(serving(RELEASE_17, NOTES_17, [])))
+    args = argparse.Namespace(
+        repository="niklastshiang/stickler", tag="v17", project="Stickler", output=None
+    )
+    out = io.StringIO()
+    assert prepare.run(args, out) == 0
+    assert json.loads(out.getvalue()) == {"version": 1, "parts": [EXPECTED_17]}
+    assert capsys.readouterr().out == ""
+
+
+def test_the_file_is_written_as_utf_8(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(prepare, "github_client", github(serving(RELEASE_17, NOTES_17, [])))
+    used: list[object] = []
+    original = Path.write_text
+
+    def spy(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        used.append((args, kwargs.get("encoding")))
+        return original(self, data, encoding="utf-8")
+
+    monkeypatch.setattr(Path, "write_text", spy)
+    target = tmp_path / "parts.json"
+    cli.main([*COMMAND, "--tag", "v17", "--project", "Stickler", "--output", str(target)])
+    assert used == [((), "utf-8")]

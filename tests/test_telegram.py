@@ -808,3 +808,85 @@ def test_get_updates_rejects_an_answer_that_is_not_a_list_of_objects(result: obj
     client, _ = record(updates_answer(result))
     with pytest.raises(TelegramError, match="unexpected answer"):
         client.get_updates(0, 50, ["channel_post"])
+
+
+# Fetching and sending: what counts as an error answer, and how the error is worded
+
+
+def _fetch(client: TelegramClient) -> object:
+    return client.get_updates(0, 0, ["channel_post"])
+
+
+def _send(client: TelegramClient) -> object:
+    return client.send_message(1, "hi")
+
+
+@pytest.mark.parametrize("call", [_fetch, _send])
+@pytest.mark.parametrize("status", [400, 401, 403])
+def test_an_http_error_status_raises_even_when_the_body_says_ok(
+    call: Callable[[TelegramClient], object], status: int
+) -> None:
+    body = {"ok": True, "result": [] if call is _fetch else {"message_id": 7}}
+    client, _ = record(httpx.Response(status, json=body))
+    with pytest.raises(TelegramError) as caught:
+        call(client)
+    assert str(caught.value) == f"Telegram answered {status}"
+    assert caught.value.error_code == status
+
+
+@pytest.mark.parametrize("call", [_fetch, _send])
+def test_ok_false_raises_the_error_of_the_body_not_an_unexpected_answer(
+    call: Callable[[TelegramClient], object],
+) -> None:
+    client, _ = record(error_answer(200, 409, "Conflict"))
+    with pytest.raises(TelegramError) as caught:
+        call(client)
+    assert str(caught.value) == "Telegram answered 409: Conflict"
+    assert caught.value.error_code == 409
+    assert caught.value.description == "Conflict"
+
+
+@pytest.mark.parametrize("call", [_fetch, _send])
+def test_an_error_code_in_the_body_wins_over_the_http_status_unless_it_is_a_bool(
+    call: Callable[[TelegramClient], object],
+) -> None:
+    client, _ = record(error_answer(400, 409, "x"))
+    with pytest.raises(TelegramError) as caught:
+        call(client)
+    assert caught.value.error_code == 409
+    odd = {"ok": False, "error_code": True, "description": "x"}
+    client, _ = record(httpx.Response(403, json=odd))
+    with pytest.raises(TelegramError) as caught:
+        call(client)
+    assert caught.value.error_code == 403
+    assert str(caught.value) == "Telegram answered 403: x"
+
+
+def test_the_token_in_a_description_becomes_the_word_token_in_brackets() -> None:
+    client, _ = record(error_answer(400, 400, f"bad {TOKEN} here"))
+    with pytest.raises(TelegramError) as caught:
+        _send(client)
+    assert caught.value.description == "bad [token] here"
+    assert str(caught.value) == "Telegram answered 400: bad [token] here"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, text="not json"),
+        httpx.Response(200, json={"result": []}),
+        httpx.Response(200, json={"ok": "yes", "result": []}),
+    ],
+)
+def test_get_updates_without_ok_true_is_an_unexpected_answer(answer: httpx.Response) -> None:
+    client, _ = record(answer)
+    with pytest.raises(TelegramError) as caught:
+        _fetch(client)
+    assert str(caught.value) == "unexpected answer from Telegram (HTTP 200)"
+
+
+def test_an_answer_without_a_body_object_but_an_error_status_says_the_status() -> None:
+    client, _ = record(httpx.Response(502, text="bad gateway"))
+    with pytest.raises(TelegramError) as caught:
+        _fetch(client)
+    assert str(caught.value) == "Telegram answered 502"

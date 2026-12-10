@@ -3,6 +3,7 @@
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 import httpx
@@ -478,3 +479,219 @@ def test_the_client_shows_no_secret() -> None:
     text = f"{client!r} {client!s}"
     for secret in SECRETS:
         assert secret not in text
+
+
+# killing mutants: messages, boundaries, methods, timeouts, token handling
+
+
+def test_tid_errors_name_the_argument() -> None:
+    with pytest.raises(ValueError, match=r"^micros out of range$"):
+        tid(-1, 0)
+    with pytest.raises(ValueError, match=r"^clock out of range$"):
+        tid(0, 1024)
+
+
+def test_record_key_boundaries_and_clock_modulo() -> None:
+    assert record_key(0, 0, 0) == tid(0, 0)
+    assert record_key(1, 1500, 3) == tid(1_000_003, 1500 % 1024)
+    assert record_key(1, 1024, 0) == tid(1_000_000, 0)
+    for args in ((-1, 0, 0), (0, -1, 0), (0, 0, -1), (0, 0, 1_000_000)):
+        with pytest.raises(ValueError, match=r"^date, message id or part out of range$"):
+            record_key(*args)
+
+
+def test_error_defaults_to_not_retryable_and_the_client_repr_is_fixed() -> None:
+    error = BlueskyError("x")
+    assert (error.status, error.reason, error.retryable, error.retry_after) == (
+        None,
+        None,
+        False,
+        None,
+    )
+    client, _ = make(route(created))
+    assert repr(client) == "BlueskyClient(...)"
+
+
+def test_requests_use_the_right_methods_and_the_timeout() -> None:
+    client, seen = make(route(created))
+    client.post(PART, "t", "k", None, None)
+    client.find("k")
+    assert [r.method for r in seen] == ["POST", "POST", "GET"]
+    assert all(
+        r.extensions["timeout"] == dict.fromkeys(("connect", "read", "write", "pool"), 30.0)
+        for r in seen
+    )
+    assert "authorization" not in seen[0].headers
+
+
+def test_a_service_that_is_not_an_object_is_skipped_not_the_end_of_the_list() -> None:
+    doc = {"service": ["junk", {"id": "#atproto_pds", "serviceEndpoint": PDS}]}
+    client, seen = make(route(created, doc=doc))
+    client.post(PART, "t", "k", None, None)
+    assert str(seen[-1].url).startswith(PDS)
+
+
+def test_the_pds_endpoint_loses_its_trailing_slashes_only() -> None:
+    doc = {"service": [{"id": "x#atproto_pds", "serviceEndpoint": "https://pds.example//"}]}
+    client, seen = make(route(created, doc=doc))
+    client.post(PART, "t", "k", None, None)
+    assert str(seen[-1].url) == "https://pds.example/xrpc/com.atproto.repo.createRecord"
+
+
+def _answer(body: object, request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json=body)
+
+
+def test_a_session_needs_both_tokens_and_an_object() -> None:
+    for answer in (
+        {"did": DID, "accessJwt": "a"},
+        {"did": DID, "refreshJwt": "b"},
+        {"did": DID},
+        ["x"],
+    ):
+        client, _ = make(partial(_answer, answer))
+        with pytest.raises(BlueskyError) as caught:
+            client.login()
+        assert str(caught.value) == "unexpected answer from Bluesky (HTTP 200)"
+        assert caught.value.status == 200
+
+
+def test_a_session_without_a_did_is_an_error_with_message_and_status() -> None:
+    client, _ = make(lambda r: httpx.Response(200, json={"accessJwt": "a", "refreshJwt": "b"}))
+    with pytest.raises(BlueskyError) as caught:
+        client.login()
+    assert str(caught.value) == "unexpected answer from Bluesky (HTTP 200)"
+    assert caught.value.status == 200
+
+
+def test_a_reply_needs_both_root_and_parent() -> None:
+    ref = Ref("at://x/y/z", "c")
+    client, seen = make(route(created))
+    client.post(PART, "t", "k", ref, None)
+    client.post(PART, "t", "k", None, ref)
+    posts = [body_of(r) for r in seen if r.url.path.endswith("createRecord")]
+    assert all("reply" not in p["record"] for p in posts)
+
+
+def test_a_refusal_with_a_reason_says_it_in_the_message() -> None:
+    assert str(failing(400)) == "Bluesky answered 400: Nope"
+
+
+def test_the_reason_hides_secrets_and_collapses_white_space() -> None:
+    error = failing(400, body={"error": f"a {PASSWORD}\n\t b   c"})
+    assert error.reason == "a [secret] b c"
+
+
+def test_a_network_failure_message_names_the_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    client, _ = make(handler)
+    with pytest.raises(BlueskyError) as caught:
+        client.login()
+    assert str(caught.value) == "could not reach Bluesky: ConnectError"
+
+
+def test_the_refresh_token_is_replaced_by_each_refresh() -> None:
+    current = {"access": "none-yet", "refresh": REFRESH}
+    refreshed: list[str] = []
+
+    def on_call(request: httpx.Request) -> httpx.Response:
+        auth = request.headers["Authorization"]
+        if request.url.path.endswith("refreshSession"):
+            assert auth == f"Bearer {current['refresh']}"
+            refreshed.append(auth)
+            current["access"] = f"A{len(refreshed)}"
+            current["refresh"] = f"R{len(refreshed)}"
+            return httpx.Response(200, json=session(current["access"], current["refresh"]))
+        if auth != f"Bearer {current['access']}":
+            return httpx.Response(400, json={"error": "ExpiredToken"})
+        return created(request)
+
+    client, _ = make(route(on_call))
+    client.post(PART, "t", "k", None, None)
+    current["access"] = "revoked"
+    client.post(PART, "t", "k", None, None)
+    assert len(refreshed) == 2
+
+
+def test_a_refresh_answer_without_tokens_logs_in_again() -> None:
+    logins = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("createSession"):
+            logins["n"] += 1
+            return httpx.Response(200, json=session(f"A{logins['n']}", f"R{logins['n']}"))
+        if request.url.path.endswith("refreshSession"):
+            return httpx.Response(200, json={"accessJwt": "only"})
+        if request.headers["Authorization"] == "Bearer A1":
+            return httpx.Response(400, json={"error": "ExpiredToken"})
+        return created(request)
+
+    client, _ = make(handler)
+    client.post(PART, "t", "k", None, None)
+    assert logins["n"] == 2
+
+
+def test_the_repeat_after_a_refresh_keeps_the_query_parameters() -> None:
+    def on_call(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("refreshSession"):
+            return httpx.Response(200, json=session(ACCESS2, REFRESH2))
+        if request.headers["Authorization"] == f"Bearer {ACCESS}":
+            return httpx.Response(400, json={"error": "ExpiredToken"})
+        return created(request)
+
+    client, seen = make(route(on_call))
+    client.find("kk")
+    assert dict(seen[-1].url.params) == {
+        "repo": DID,
+        "collection": "app.bsky.feed.post",
+        "rkey": "kk",
+    }
+
+
+def test_a_retry_after_date_with_an_offset_or_without_one() -> None:
+    assert failing(429, {"Retry-After": "Thu, 10 Dec 2026 14:01:00 +0200"}).retry_after == 60.0
+    assert failing(429, {"Retry-After": "Thu, 10 Dec 2026 14:01:00 +0100"}).retry_after == 3660.0
+    # no zone at all is read as UTC
+    assert failing(429, {"Retry-After": "Thu, 10 Dec 2026 12:01:00 -0000"}).retry_after == 60.0
+
+
+def test_the_xrpc_call_logs_in_when_there_is_no_session_yet() -> None:
+    client, seen = make(route(created))
+    client._xrpc("GET", "com.atproto.repo.getRecord")
+    assert [r.url.path.rsplit(".", 1)[-1] for r in seen] == ["createSession", "getRecord"]
+
+
+def test_the_refresh_is_a_post_to_the_refresh_session_method() -> None:
+    def on_call(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("refreshSession"):
+            return httpx.Response(200, json=session(ACCESS2, REFRESH2))
+        if request.headers["Authorization"] == f"Bearer {ACCESS}":
+            return httpx.Response(400, json={"error": "ExpiredToken"})
+        return created(request)
+
+    client, seen = make(route(on_call))
+    client.post(PART, "t", "k", None, None)
+    [refresh] = [r for r in seen if r.url.path.endswith("refreshSession")]
+    assert refresh.method == "POST"
+
+
+def test_a_pds_endpoint_ending_in_x_keeps_its_x() -> None:
+    doc = {"service": [{"id": "#atproto_pds", "serviceEndpoint": "https://pds.example/baseX/"}]}
+    client, seen = make(route(created, doc=doc))
+    client.post(PART, "t", "k", None, None)
+    assert str(seen[-1].url) == "https://pds.example/baseX/xrpc/com.atproto.repo.createRecord"
+
+
+def test_an_answer_without_uri_and_cid_is_unexpected_with_message_and_status() -> None:
+    client, _ = make(route(lambda r: httpx.Response(200, json={"uri": "u"})))
+    calls: list[Callable[[], object]] = [
+        lambda: client.post(PART, "t", "k", None, None),
+        lambda: client.find("k"),
+    ]
+    for call in calls:
+        with pytest.raises(BlueskyError) as caught:
+            call()
+        assert str(caught.value) == "unexpected answer from Bluesky (HTTP 200)"
+        assert caught.value.status == 200
