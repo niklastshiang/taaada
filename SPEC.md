@@ -118,7 +118,18 @@ on the private test channel before a release, and each module spec lists those c
   into what Telegram can show. Version 1 is done when Stickler and saeksiboii both
   announce, Stickler first; `infra` does not announce. Every published release is announced:
   the owner counts +1 with every release, so there is nothing to filter.
-- `relay`: edits (the intent rules out following deletions and says nothing about edits).
+- `relay`: settled (owner, 2026-12-10), for `SPEC-relay.md`:
+  - An edit in the channel is ignored: the first version is relayed, later changes are not.
+  - A post with a picture is relayed as its caption alone, until version 3; a picture without
+    a caption is not relayed.
+  - A forwarded post is not relayed: Mastodon and Bluesky get only what the owner wrote.
+  - A long post becomes a thread whose parts end with their number ("1/3").
+  - A link hidden behind text stays hidden on Bluesky (a facet) and is written out on Mastodon
+    as "text (URL)".
+  - Mastodon posts are public.
+  - A post that cannot be relayed is reported to the owner by the bot in a private Telegram
+    message, with the reason.
+  - After a pause, the service relays everything Telegram still holds, in order.
   Settled on the test channel, 2026-12-10: the owner's own post arrives as `channel_post`, with
   the channel as `sender_chat` and no person. After the bot had sent twelve messages to the
   channel, `getUpdates` still held only the owner's post: **the bot is not told about its own
