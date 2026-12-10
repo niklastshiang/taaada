@@ -198,7 +198,13 @@ checkpoint. Sizes: S is one or two files, M three to five.
     including the step that compares tag and version, which has not run before.
   - Verify: the release page; `gh run list`.
   - Depends on: announce-release-9.
-- [ ] **announce-release-11: Stickler announces** (S)
+- [ ] **announce-release-11: Stickler announces** (S): in place 2026-12-10, waiting for the
+  next real release. Stickler `b210ea9`: `announce.yml` pinned to `d10cd9c` (release 1), the
+  rules for release notes in its `CLAUDE.md` and ADR 0006; `house-rules` in claude-obscure
+  `076f7cc`. Stickler's environment `announce` allows tags `v*`, no admin bypass, and holds the
+  public bot's token and `@tshia_ng`; the bot's only right there is posting (checked with
+  `getChatMember`). Release 18 was published before the workflow existed and was not announced.
+  Stickler's README gets its catcher line with its next release.
   - Acceptance: Stickler has the calling workflow, pinned to the commit of release 1, and the
     environment `announce` with the tag rule for `v*`; started by hand for `v17` it posts to the
     test channel; then its channel setting is the public channel.
