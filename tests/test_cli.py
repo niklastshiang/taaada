@@ -67,3 +67,58 @@ def test_python_dash_m_taaada_does_the_same(
 def test_importing_the_module_runs_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     runpy.run_module("taaada.__main__", run_name="not_main")
     assert capsys.readouterr().out == ""
+
+
+def test_announce_release_without_a_step_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["announce-release"])
+    assert exit_info.value.code == 2
+    assert "the following arguments are required: step" in capsys.readouterr().err
+
+
+def test_an_unknown_command_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["nope"])
+    assert exit_info.value.code == 2
+    assert "invalid choice: 'nope'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "missing", [["--tag", "v1", "--project", "P"], ["--repository", "o/r", "--project", "P"]]
+)
+def test_prepare_without_a_required_option_is_a_usage_error(
+    missing: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["announce-release", "prepare", *missing])
+    assert exit_info.value.code == 2
+    assert "are required" in capsys.readouterr().err
+
+
+def test_prepare_without_a_project_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["announce-release", "prepare", "--repository", "o/r", "--tag", "v1"])
+    assert exit_info.value.code == 2
+    assert "--project" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("option", ["--tag", "--project"])
+def test_prepare_refuses_a_blank_tag_or_project_before_any_request(
+    option: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = {"--repository": "o/r", "--tag": "v1", "--project": "P", option: "  "}
+    argv = ["announce-release", "prepare"] + [x for pair in arguments.items() for x in pair]
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(argv)
+    assert exit_info.value.code == 2
+    assert "must not be blank" in capsys.readouterr().err
+
+
+def test_help_lists_the_command_and_its_step(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        cli.main(["announce-release", "--help"])
+    out = " ".join(capsys.readouterr().out.split())
+    assert out.startswith("usage: taaada announce-release [-h] step ...")
+    assert "prepare" in out
