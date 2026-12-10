@@ -2,7 +2,7 @@
 
 import pytest
 
-from taaada.split import Block, Run, Style, length, split, utf16_units
+from taaada.split import Block, Run, Style, graphemes, length, split, utf16_units
 
 
 def paragraph(text: str) -> Block:
@@ -202,8 +202,202 @@ def test_the_arguments_are_checked_even_when_there_is_nothing_to_split() -> None
         split([], 0, len)
 
 
-def test_a_block_longer_than_its_part_is_an_error_until_blocks_can_be_cut() -> None:
-    with pytest.raises(ValueError, match="a block is longer than the limit"):
-        split([paragraph("abcdef")], 5, len)
-    with pytest.raises(ValueError, match="a block is longer than the limit"):
-        split([paragraph("abcde")], 5, len, 1)
+def texts(parts: list[list[Block]]) -> list[list[str]]:
+    return [[block.text for block in part] for part in parts]
+
+
+def test_a_word_longer_than_the_limit_is_cut_between_graphemes() -> None:
+    assert texts(split([paragraph("abcdefghij")], 4, len)) == [["abcd"], ["efgh"], ["ij"]]
+
+
+def test_a_cut_prefers_a_line_break_to_a_sentence_end() -> None:
+    parts = split([paragraph("ab cd. ef\ngh ij kl")], 12, len)
+    assert texts(parts) == [["ab cd. ef"], ["gh ij kl"]]
+
+
+def test_a_cut_prefers_the_last_line_break_that_fits() -> None:
+    parts = split([paragraph("a\nb\ncdef\nghi")], 10, len)
+    assert texts(parts) == [["a\nb\ncdef"], ["ghi"]]
+
+
+@pytest.mark.parametrize("mark", [".", "!", "?", ":"])
+def test_a_cut_prefers_a_sentence_end_to_white_space(mark: str) -> None:
+    parts = split([paragraph(f"ab cd{mark} ef gh ij")], 12, len)
+    assert texts(parts) == [[f"ab cd{mark}"], ["ef gh ij"]]
+
+
+def test_a_mark_not_followed_by_white_space_is_no_sentence_end() -> None:
+    parts = split([paragraph("ab.cd:ef ghijk")], 10, len)
+    assert texts(parts) == [["ab.cd:ef"], ["ghijk"]]
+
+
+def test_a_sentence_end_must_be_one_of_the_four_marks() -> None:
+    parts = split([paragraph("ab,cd; ef gh ij")], 12, len)
+    assert texts(parts) == [["ab,cd; ef gh"], ["ij"]]
+
+
+def test_a_cut_at_white_space_takes_the_last_white_space_that_fits() -> None:
+    assert texts(split([paragraph("abc def ghi")], 9, len)) == [["abc def"], ["ghi"]]
+
+
+def test_a_cut_at_white_space_works_when_the_limit_ends_at_a_space() -> None:
+    assert texts(split([paragraph("abc def ghi")], 8, len)) == [["abc def"], ["ghi"]]
+
+
+def test_a_cut_at_white_space_works_when_the_limit_ends_just_before_a_space() -> None:
+    assert texts(split([paragraph("abc def ghi")], 7, len)) == [["abc def"], ["ghi"]]
+
+
+def test_white_space_at_a_cut_is_dropped_on_both_sides() -> None:
+    assert texts(split([paragraph("aaa   bbb")], 4, len)) == [["aaa"], ["bbb"]]
+    assert texts(split([paragraph("aaa \n \t bbb")], 4, len)) == [["aaa"], ["bbb"]]
+
+
+def test_a_block_that_fits_keeps_its_own_white_space() -> None:
+    assert texts(split([paragraph("  a  ")], 10, len)) == [["  a  "]]
+
+
+def test_a_cut_does_not_leave_a_part_that_is_only_white_space() -> None:
+    assert texts(split([paragraph("    abcdefgh")], 4, len)) == [["abcd"], ["efgh"]]
+
+
+def test_a_cut_after_a_leading_line_break_would_leave_nothing_so_it_is_not_taken() -> None:
+    assert texts(split([paragraph("\nabcdefgh")], 4, len)) == [["\nabc"], ["defg"], ["h"]]
+
+
+def test_a_cut_at_white_space_would_leave_nothing_so_the_cut_falls_between_graphemes() -> None:
+    assert texts(split([paragraph(" abcdefg")], 4, len)) == [[" abc"], ["defg"]]
+
+
+def test_a_block_of_only_white_space_that_is_too_long_vanishes() -> None:
+    blocks = [paragraph("a"), paragraph(" " * 10), paragraph("b")]
+    assert texts(split(blocks, 4, len)) == [["a"], ["b"]]
+    assert split([paragraph(" " * 10)], 4, len) == []
+
+
+def test_a_flag_is_not_cut_in_two() -> None:
+    assert texts(split([paragraph("🇩🇪🇫🇷🇮🇹")], 3, len)) == [["🇩🇪"], ["🇫🇷"], ["🇮🇹"]]
+
+
+def test_a_family_emoji_is_not_cut_in_two() -> None:
+    family = "👨‍👩‍👧"
+    assert texts(split([paragraph(f"x{family}y")], 5, len)) == [["x"], [family], ["y"]]
+
+
+def test_a_letter_with_a_combining_mark_is_not_cut_in_two() -> None:
+    assert texts(split([paragraph("ééé")], 3, len)) == [
+        ["é"],
+        ["é"],
+        ["é"],
+    ]
+
+
+def test_a_carriage_return_and_line_feed_are_not_cut_in_two() -> None:
+    assert texts(split([paragraph("a\r\nbcd")], 3, len)) == [["a"], ["bcd"]]
+    assert texts(split([paragraph("abcd\r\nef")], 5, len)) == [["abcd"], ["ef"]]
+
+
+def test_a_grapheme_that_is_longer_than_the_limit_is_an_error() -> None:
+    with pytest.raises(ValueError, match="a grapheme is longer than the limit"):
+        split([paragraph("a🇩🇪")], 1, len)
+    with pytest.raises(ValueError, match="a grapheme is longer than the limit"):
+        split([paragraph("😀😀")], 1, utf16_units)
+
+
+def test_a_grapheme_that_does_not_fit_the_first_part_after_the_reserve_is_an_error() -> None:
+    with pytest.raises(ValueError, match="a grapheme is longer than the limit"):
+        split([paragraph("🇩🇪🇩🇪🇩🇪")], 5, len, 4)
+
+
+def test_the_utf16_measure_cuts_where_the_units_run_out() -> None:
+    assert texts(split([paragraph("😀😀😀😀")], 4, utf16_units)) == [["😀😀"], ["😀😀"]]
+    assert texts(split([paragraph("😀😀😀😀")], 5, utf16_units)) == [["😀😀"], ["😀😀"]]
+    assert texts(split([paragraph("😀😀😀")], 3, utf16_units)) == [["😀"], ["😀"], ["😀"]]
+
+
+def test_a_link_across_a_cut_stays_on_both_sides() -> None:
+    link = "https://example.org/"
+    bold_link = Run("abcdefgh", frozenset({Style.BOLD}), link)
+    parts = split([Block("paragraph", (bold_link,))], 5, len)
+    assert parts == [
+        [Block("paragraph", (Run("abcde", frozenset({Style.BOLD}), link),))],
+        [Block("paragraph", (Run("fgh", frozenset({Style.BOLD}), link),))],
+    ]
+
+
+def test_a_cut_between_runs_keeps_each_runs_styles() -> None:
+    bold = Run("hello ", frozenset({Style.BOLD}), "https://x.y/")
+    italic = Run("world", frozenset({Style.ITALIC}))
+    parts = split([Block("paragraph", (bold, italic))], 8, len)
+    assert parts == [
+        [Block("paragraph", (Run("hello", frozenset({Style.BOLD}), "https://x.y/"),))],
+        [Block("paragraph", (italic,))],
+    ]
+
+
+def test_a_cut_through_several_runs_splits_only_the_run_it_goes_through() -> None:
+    runs = (Run("ab"), Run("cd", frozenset({Style.CODE})), Run("ef"), Run("gh"))
+    parts = split([Block("paragraph", runs)], 5, len)
+    assert parts == [
+        [Block("paragraph", (Run("ab"), Run("cd", frozenset({Style.CODE})), Run("e")))],
+        [Block("paragraph", (Run("f"), Run("gh")))],
+    ]
+
+
+def test_a_cut_preformatted_block_gives_preformatted_blocks_with_the_same_language() -> None:
+    code = Block("preformatted", (Run("line one\nline two\nline three"),), "python")
+    parts = split([code], 18, len)
+    assert parts == [
+        [Block("preformatted", (Run("line one\nline two"),), "python")],
+        [Block("preformatted", (Run("line three"),), "python")],
+    ]
+
+
+def test_a_cut_preformatted_block_without_a_language_stays_without() -> None:
+    code = Block("preformatted", (Run("aaaaaaaa"),))
+    assert split([code], 5, len) == [
+        [Block("preformatted", (Run("aaaaa"),))],
+        [Block("preformatted", (Run("aaa"),))],
+    ]
+
+
+def test_a_cut_quote_gives_quotes() -> None:
+    quote = Block("quote", (Run("abcdef"),))
+    assert split([quote], 4, len) == [
+        [Block("quote", (Run("abcd"),))],
+        [Block("quote", (Run("ef"),))],
+    ]
+
+
+def test_a_block_that_is_too_long_starts_a_new_part() -> None:
+    blocks = [paragraph("a"), paragraph("bbbbbbbb")]
+    assert texts(split(blocks, 5, len)) == [["a"], ["bbbbb"], ["bbb"]]
+
+
+def test_the_last_piece_of_a_cut_block_can_share_its_part_with_the_next_block() -> None:
+    blocks = [paragraph("abcdefghij"), paragraph("kl")]
+    assert texts(split(blocks, 8, len)) == [["abcdefgh"], ["ij", "kl"]]
+
+
+def test_the_pieces_before_the_last_do_not_share_their_part() -> None:
+    blocks = [paragraph("abc def ghi"), paragraph("z")]
+    assert texts(split(blocks, 7, len)) == [["abc def"], ["ghi", "z"]]
+
+
+def test_the_reserve_shortens_the_first_piece_of_a_cut_block_only() -> None:
+    assert texts(split([paragraph("abcdefghij")], 6, len, 2)) == [["abcd"], ["efghij"]]
+
+
+def test_a_block_that_fits_a_part_but_not_the_first_part_after_the_reserve_is_cut() -> None:
+    assert texts(split([paragraph("abcde")], 6, len, 2)) == [["abcd"], ["e"]]
+
+
+def test_a_long_block_after_a_full_first_part_is_not_shortened_by_the_reserve() -> None:
+    blocks = [paragraph("abcd"), paragraph("efghijkl")]
+    assert texts(split(blocks, 6, len, 2)) == [["abcd"], ["efghij"], ["kl"]]
+
+
+def test_graphemes_keeps_flags_families_marks_and_crlf_whole() -> None:
+    family = "👨\u200d👩\u200d👧"
+    assert graphemes(f"🇩🇪🇫🇷{family}e\u0301\r\nx") == ["🇩🇪", "🇫🇷", family, "e\u0301", "\r\n", "x"]
+    assert graphemes("") == []
