@@ -1,0 +1,61 @@
+# The checks from CONSTRAINTS.md on every push and every pull request.
+# Actions are pinned to full commit shas, with the version in a comment.
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # One job, on Linux: the server and the runners are Linux and Taaada runs nowhere else (ADR 0006).
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the floor guard compares against the state before the push
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13" # the same as required-version in pyproject.toml
+      - name: Python and tools at the pinned versions (.python-version, uv.lock)
+        run: uv sync --locked
+      - name: A tag has to be the version in the code (principle "Release numbering")
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(uv run --locked python -c "import taaada; print(taaada.__version__)")
+          if [[ "$TAG" != "$version" ]]; then
+            echo "The tag is '$TAG' but the version in the code is '$version'." >&2
+            exit 1
+          fi
+      - name: Lint, types, floor guard, tests with coverage, mutation tests
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: scripts/check.sh full
+
+  secrets:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # scan the whole history
+      - name: gitleaks (whole history, values redacted)
+        env:
+          VERSION: 8.30.1
+          # From the release's checksums file, read on 2026-12-10. Pinned here, so a changed
+          # release cannot bring its own checksum along.
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v$VERSION"
+          curl -sSfLO "$base/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  gitleaks_${VERSION}_linux_x64.tar.gz" | sha256sum -c -
+          tar xzf "gitleaks_${VERSION}_linux_x64.tar.gz" gitleaks
+          ./gitleaks git . --redact --no-banner

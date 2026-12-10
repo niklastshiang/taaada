@@ -1,0 +1,81 @@
+[build-system]
+requires = ["uv_build==0.13.13"] # the same as required-version below (ADR 0003)
+build-backend = "uv_build"
+
+[project]
+name = "taaada"
+version = "0" # plain integer: +1 with every release (principle "Release numbering")
+description = "Relays the owner's Telegram channel posts to Mastodon and Bluesky and announces releases"
+license = "MIT"
+license-files = ["LICENSE"]
+readme = "README.md"
+requires-python = ">=3.14,<3.15" # Rocky Linux 10 packages Python 3.14 (ADR 0002)
+dependencies = [
+    "httpx==0.29.0",
+    "regex==2026.12.8",
+]
+
+[project.scripts]
+taaada = "taaada.cli:main"
+
+# Exact versions: the newest stable releases on 2026-12-10 (ADR 0003, ADR 0006).
+# An update is its own commit.
+[dependency-groups]
+dev = [
+    "coverage==7.18.0",
+    "hypothesis==6.170.40",
+    "mutmut==3.10.0",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "ruff==0.17.6",
+]
+
+[tool.uv]
+required-version = "==0.13.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+# An unchanged copy from the kickoff plugin; it follows that plugin's terms (CONSTRAINTS.md).
+extend-exclude = ["scripts/ai_usage.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["src", "scripts", "tests"]
+exclude = ["scripts/ai_usage.py"]
+
+[[tool.mypy.overrides]]
+module = "scripts.ai_usage"
+follow_imports = "skip" # the unchanged copy is not checked (CONSTRAINTS.md)
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+faulthandler_timeout = 60 # a hanging test prints its stack
+
+# Coverage counts the package and the scripts. scripts/ai_usage.py is an unchanged copy from the
+# kickoff plugin and is left out (CONSTRAINTS.md). Branch coverage is measured as well.
+[tool.coverage.run]
+source = ["src/taaada", "scripts"]
+omit = ["scripts/ai_usage.py"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 85
+
+# Mutation testing: `uv run --locked mutmut run`, only in the tier `full` (scripts/check.sh).
+# It works on a copy in mutants/.
+[tool.mutmut]
+source_paths = [
+    "src/taaada/",
+    "scripts/floor_guard.py",
+    "scripts/mutation_gate.py",
+]
+pytest_add_cli_args_test_selection = ["tests/"]
+also_copy = ["pyproject.toml", "uv.lock", "README.md", "LICENSE"]
