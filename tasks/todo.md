@@ -88,9 +88,9 @@ checkpoint. Sizes: S is one or two files, M three to five.
   accepted; Telegram counts code points, not UTF-16 units; it keeps only 100 formatted
   stretches per message; a wrong chat name gives a readable error. All of it is in the two
   specs, and it brought split-5 and telegram-4.
-- [ ] The owner has seen the message and says whether it looks right.
+- [x] The owner has seen the message: "ja, sieht richtig aus" (2026-12-10).
 
-- [ ] **split-5: At most 100 formatted stretches in a part** (S)
+- [x] **split-5: At most 100 formatted stretches in a part** (S): done 2026-12-10, `564bb9a`.
   - Acceptance: rule 10 of SPEC-split.md: `split` takes the largest number of formatted
     stretches and a function that counts them; no part holds more; whole blocks where they
     fit, otherwise a cut between two runs. The properties hold with the second limit as well.
@@ -98,7 +98,7 @@ checkpoint. Sizes: S is one or two files, M three to five.
     gone.
   - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
   - Files: `src/taaada/split.py`, its two test files.
-- [ ] **telegram-4: Counting and saving formatted stretches** (S)
+- [x] **telegram-4: Counting and saving formatted stretches** (S): done 2026-12-10, `eba2533`.
   - Acceptance: `formatted_stretches(blocks)` is the number of tags `render` writes;
     neighbouring runs with the same styles and link are written as one tag; a property ties
     the two together (parse the rendered text, count the tags).
@@ -108,21 +108,21 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ## Phase 2: from a release to the channel, on the laptop
 
-- [ ] **announce-release-3: GitHub's HTML to blocks, the text** (M)
+- [x] **announce-release-3: GitHub's HTML to blocks, the text** (M): done 2026-12-10, `0b39b73`.
   - Acceptance: headings, bold, italic, strikethrough, inline code, links, paragraphs, bulleted,
     numbered and task lists, nested lists: one test per row of the spec's table. The spec index
     says "one file or package per module id".
   - Verify: `uv run --locked pytest -q tests/test_announce_release_notes.py`
   - Files: `src/taaada/announce_release/__init__.py`, `notes.py`, its test, `SPEC.md`.
   - Depends on: split-1.
-- [ ] **announce-release-4: GitHub's HTML to blocks, the rest** (M)
+- [x] **announce-release-4: GitHub's HTML to blocks, the rest** (M): done 2026-12-10, `57ab99a`.
   - Acceptance: code blocks with a language, quotes, pictures, tables, rules, folded sections;
     an unknown tag keeps its text; `<script>`, a `javascript:` link and Telegram's tags as text
     come out as plain text; no input makes it raise (hypothesis over arbitrary HTML).
   - Verify: the same test file and `tests/test_announce_release_notes_properties.py`
   - Files: `notes.py`, its two test files.
   - Depends on: announce-release-3.
-- [ ] **announce-release-5: Asking GitHub** (S)
+- [x] **announce-release-5: Asking GitHub** (S): done 2026-12-10, `a3a581d`; the size limit was tried by hand (SPEC-announce-release.md, point 5).
   - Acceptance: "get a release by tag" and "render Markdown" (mode `gfm`, the repository as
     context) against `httpx.MockTransport`, as the REST documentation shows them; a missing
     release and a refused request give readable errors without the token; the answers for

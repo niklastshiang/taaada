@@ -27,7 +27,7 @@ Changed                                    ← bold
 Fixed
 • The .deb unpacked somewhere else than /usr finds its translations and icons.
 
-Full changelog: https://github.com/niklastshiang/stickler/compare/v16...v17
+Full changelog: v16...v17                  ← "Full changelog:" bold, the rest a link
 ```
 
 1. The first line is the project's name, a middle dot and the release's name, in bold, linking
@@ -57,13 +57,24 @@ into the blocks of `split` with Python's own `html.parser`:
 | Task list | lines starting with `☐` or `☑` |
 | Code block | a code block, with its language |
 | Quote | a quote |
-| Picture | its alternative text as a link to the picture; without one, "picture" |
+| Picture | its alternative text as a link to the picture's own address; without one, "picture" |
 | Table | a code block, one row per line, cells separated by ` | ` |
 | Horizontal rule | a line of `———` |
 | Folded section (`<details>`) | its summary in bold, then its content |
 | Anything else | its text, without formatting |
 
 Text is never dropped: a tag Taaada does not know loses its formatting and keeps its words.
+The one exception is what no reader sees on the release page: the content of `<script>` and
+`<style>`.
+
+Readings the build pinned by tests (2026-12-10): a list is one paragraph with a line per item,
+nested items indented by four spaces; a task item's box stands in place of its bullet or
+number; a numbered list honours `start`; paragraphs inside a quote are a blank line apart, a
+quote inside a quote is flattened into it, and a code block inside a quote becomes inline
+code; a code block takes its language from `lang`, from a `language-…` class or from GitHub's
+`highlight-source-…`, and loses its syntax colours; a link is written only for `http` and
+`https` addresses, so a relative one keeps its text and gets none; elements nested deeper than
+32 levels keep their text and lose their structure.
 
 ## Interface
 
@@ -188,10 +199,10 @@ workflow is on the branch `trial`):
    caller repeating the commit as an input, was not chosen: two copies of one number can drift.
 4. *Whose environment a called job uses.* The calling repository's.
 
-Still open, for the plan:
-
-5. The size limit of `POST /markdown` (400 KB is documented for its raw variant) and its rate
-   limit with the workflow's token.
+5. *The size limit of `POST /markdown`.* Tried by hand on 2026-12-10: notes of 200,000 and
+   400,000 characters were rendered; 450,000 were refused with HTTP 403, "This API renders
+   Markdown text up to 400 KB in size." Such a release fails in `prepare`, loudly, and nothing
+   is posted. The call counts against the ordinary rate limit (5,000 an hour with a token).
 
 ## Sources
 

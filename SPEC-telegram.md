@@ -85,12 +85,13 @@ Readings the build pinned by tests (2026-12-10):
 
 Sent by hand to the private test channel on 2026-12-10:
 
-- A message with every style, a link, two code blocks and a quote was accepted. The owner has
-  still to say whether it looks right in his apps.
+- A message with every style, a link, two code blocks and a quote was accepted, and the owner
+  says it looks right ("ja, sieht richtig aus").
 - The limit of a message counts code points, and a message keeps at most 100 formatted
   stretches; both are in SPEC-split.md, *Settled on the test channel*. `telegram` therefore
   offers `formatted_stretches(blocks)`, the number of tags `render` writes for them, and
-  `render` joins neighbouring runs of the same formatting into one tag.
+  `render` joins neighbouring runs of the same formatting into one tag. A code block counts as
+  one stretch with or without a language, as the Bot API's `pre` entity carries the language.
 - A wrong chat name gives "Telegram answered 400: Bad Request: chat not found".
 - The bot's only right in the test channel is posting, and `sendMessage` worked: the right is
   `can_post_messages`.

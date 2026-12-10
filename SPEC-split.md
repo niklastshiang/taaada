@@ -47,7 +47,8 @@ Mastodon and Bluesky with other limits and other ways to count.
 8. Blocks are put together with a blank line, and that separator counts toward the limit. A
    block without text is skipped; no blocks give no parts.
 10. A second limit, for formatting: the caller can give the largest number of formatted
-    stretches a part may hold and a function that counts them in a list of blocks. A part
+    stretches a part may hold and a function that counts them in a list of blocks
+    (`max_stretches` and `count_stretches`, always together). A part
     never holds more. Blocks are kept whole where they fit; a single block with more formatted
     stretches than the limit is cut between two runs, at the last run boundary that fits.
     Telegram keeps only the first 100 formatted stretches of a message and silently shows the
