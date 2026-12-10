@@ -14,13 +14,16 @@ Mastodon and Bluesky with other limits and other ways to count.
 ## Interface
 
 - `Style`: bold, italic, underline, strikethrough, code.
-- `Run`: a text, a set of styles, and optionally the address it links to.
+- `Run`: a text, a set of styles, and optionally the address it links to. A run can also be
+  marked as a tag (a hashtag): a flag, `False` by default (2026-12-10, for `relay`). `split`
+  treats it like a link or a style: it keeps it across a cut and does nothing else with it.
 - `Block`: one of paragraph, preformatted (with an optional language), quote; a list of runs.
   A heading is a paragraph whose runs are bold. A list item is a paragraph that starts with its
   bullet or number. A blank line separates blocks when they are put together.
 - `Measure`: a function from a string to its length. Telegram counts code points, which is
   Python's `len` (see *Settled on the test channel*). `utf16_units` exists as well.
-- `split(blocks, limit, measure, reserve=0, ...) -> list[list[Block]]`
+- `split(blocks, limit, measure, reserve=0, *, reserve_each=0, ...) -> list[list[Block]]`
+  (`reserve_each`: 2026-12-10, for `relay`)
 - `length(blocks, measure) -> int`: the length of the blocks put together, formatting not
   counted, separators counted.
 
@@ -34,7 +37,7 @@ Mastodon and Bluesky with other limits and other ways to count.
    resort between two graphemes (`regex`, `\X`). Never inside a grapheme. Of the cuts of the
    best kind that fit, the last one is taken. A block that has to be cut starts a part of its
    own; the part before it is not filled up first.
-4. A cut inside a run gives two runs with the same styles and the same link. A cut preformatted
+4. A cut inside a run gives two runs with the same styles, the same link and the same tag flag. A cut preformatted
    block gives two preformatted blocks with the same language; a cut quote gives two quotes.
 5. No part is empty, and no part starts or ends with white space that the cut produced: in a
    paragraph or a quote, the white space at a cut belongs to neither side. A preformatted block
@@ -55,14 +58,20 @@ Mastodon and Bluesky with other limits and other ways to count.
     rest as plain text, which would drop the address of a link.
 9. A measure has to add up over graphemes: the length of a text is the sum of the lengths of
    its graphemes. `len` and `utf16_units` do.
+11. A reserve for every part (2026-12-10, for `relay`, which adds a number line such as
+    `\n\ni/n` to each part): `split` takes `reserve_each`, the number of units the caller will
+    add to every part. No part is longer than `limit - reserve_each`, and the first part is
+    shorter by `reserve` as well. A reserve for every part that, alone or with `reserve`, leaves
+    no room is a `ValueError`, as in rule 7. With both reserves 0 nothing changes.
 
 ## Success criteria
 
 - Properties (hypothesis), for any blocks, any limit of at least 1 and both a character and a
   UTF-16 measure:
-  - every part is at most `limit` long;
+  - every part is at most `limit` long, less the reserves (for the first part `reserve`, for
+    every part `reserve_each`);
   - the parts' text, joined, is the input's text except for white space at the cuts;
-  - every character keeps its styles and its link;
+  - every character keeps its styles, its link and its tag flag;
   - no grapheme is cut in two (tested with flags, family emoji and combining marks);
   - no part is empty.
 - Examples: a text of exactly `limit`; one unit more; one word longer than `limit`; a long code

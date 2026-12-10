@@ -588,3 +588,57 @@ def test_a_cut_by_stretches_takes_every_run_that_fits_not_every_other_one() -> N
 def test_a_later_part_has_the_whole_limit_for_the_blocks_that_follow_the_first_in_it() -> None:
     blocks = [paragraph("a" * 8), paragraph("b" * 5), paragraph("c" * 3)]
     assert split(blocks, 10, len, 2) == [[blocks[0]], [blocks[1], blocks[2]]]
+
+
+def test_a_reserve_for_every_part_makes_each_part_shorter() -> None:
+    blocks = [paragraph("abcdef"), paragraph("ghijkl")]
+    assert split(blocks, 10, len, reserve_each=0) == [[blocks[0]], [blocks[1]]]
+    assert split(blocks, 13, len, reserve_each=3) == [[blocks[0]], [blocks[1]]]
+    assert split(blocks[:1], 9, len, reserve_each=3) == [blocks[:1]]
+    assert split(blocks[:1], 8, len, reserve_each=3) != [blocks[:1]]
+
+
+def test_a_reserve_for_every_part_cuts_a_long_block_into_shorter_pieces() -> None:
+    parts = split([paragraph("abcdefghij")], 6, len, reserve_each=2)
+    assert [[b.text for b in part] for part in parts] == [["abcd"], ["efgh"], ["ij"]]
+
+
+def test_both_reserves_shorten_the_first_part_and_only_reserve_each_the_later_ones() -> None:
+    parts = split([paragraph("abcdefghij")], 8, len, 2, reserve_each=2)
+    assert [[b.text for b in part] for part in parts] == [["abcd"], ["efghij"]]
+
+
+@pytest.mark.parametrize(("reserve", "each"), [(0, 10), (0, 11), (5, 5), (1, 9), (9, 1)])
+def test_reserves_that_leave_no_room_are_an_error(reserve: int, each: int) -> None:
+    with pytest.raises(ValueError, match="the reserve leaves no room"):
+        split([paragraph("a")], 10, len, reserve, reserve_each=each)
+
+
+def test_reserves_that_leave_one_unit_are_allowed() -> None:
+    blocks = [paragraph("a"), paragraph("b")]
+    assert split(blocks, 10, len, 4, reserve_each=5) == [[blocks[0]], [blocks[1]]]
+
+
+def test_a_negative_reserve_for_every_part_is_an_error() -> None:
+    with pytest.raises(ValueError, match="the reserve for every part must not be negative"):
+        split([paragraph("a")], 10, len, reserve_each=-1)
+
+
+def test_a_run_is_not_a_tag_by_default() -> None:
+    assert Run("a").tag is False
+
+
+def test_a_cut_inside_a_tag_run_keeps_the_tag_flag_on_both_pieces() -> None:
+    block = Block("paragraph", (Run("#abcdefghij", tag=True),))
+    pieces = [b for part in split([block], 6, len) for b in part]
+    assert len(pieces) > 1
+    assert all(run.tag for b in pieces for run in b.runs)
+
+
+def test_a_cut_keeps_the_tag_flag_apart_from_link_and_styles() -> None:
+    run = Run("abcdefgh ijklmnop", frozenset({Style.BOLD}), "https://x.y/", True)
+    pieces = [
+        r for part in split([Block("paragraph", (run,))], 10, len) for b in part for r in b.runs
+    ]
+    assert [r.text for r in pieces] == ["abcdefgh", "ijklmnop"]
+    assert all((r.styles, r.link, r.tag) == (run.styles, run.link, True) for r in pieces)

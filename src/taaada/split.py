@@ -31,11 +31,13 @@ class Style(Enum):
 
 @dataclass(frozen=True)
 class Run:
-    """A stretch of text with one formatting and, optionally, the address it links to."""
+    """A stretch of text with one formatting and, optionally, the address it links to. `tag` marks
+    the text as a hashtag; `split` only keeps it across a cut."""
 
     text: str
     styles: frozenset[Style] = frozenset()
     link: str | None = None
+    tag: bool = False
 
 
 type BlockKind = Literal["paragraph", "preformatted", "quote"]
@@ -198,17 +200,19 @@ def split(
     measure: Measure,
     reserve: int = 0,
     *,
+    reserve_each: int = 0,
     max_stretches: int | None = None,
     count_stretches: CountStretches | None = None,
 ) -> list[list[Block]]:
     """Cut the blocks into parts that each are at most `limit` long.
 
     The caller will add `reserve` units to the first part, so that part stays that much
-    shorter. Parts are filled in order; a block that does not fit starts a new part. A block
-    longer than a part is cut, preferably after a line break, after a sentence end or at white
-    space, and otherwise between two graphemes. White space at a cut is dropped, except in a
-    preformatted block, where only the line break the cut is made at is dropped.
-    A limit below 1, a negative reserve, a reserve that leaves no room or a grapheme longer than
+    shorter. The caller will add `reserve_each` units to every part, so no part is longer than
+    `limit - reserve_each`. Parts are filled in order; a block that does not fit starts a new
+    part. A block longer than a part is cut, preferably after a line break, after a sentence end
+    or at white space, and otherwise between two graphemes. White space at a cut is dropped,
+    except in a preformatted block, where only the line break the cut is made at is dropped.
+    A limit below 1, a negative reserve, reserves that leave no room or a grapheme longer than
     the room it has is a `ValueError`.
 
     A second limit is given by `max_stretches` and `count_stretches` together: no part holds
@@ -220,12 +224,15 @@ def split(
         raise ValueError(f"the limit must be at least 1, not {limit}")
     if reserve < 0:
         raise ValueError(f"the reserve must not be negative, not {reserve}")
-    if reserve >= limit:
-        raise ValueError(f"the reserve leaves no room: {reserve} of {limit}")
+    if reserve_each < 0:
+        raise ValueError(f"the reserve for every part must not be negative, not {reserve_each}")
+    if reserve + reserve_each >= limit:
+        raise ValueError(f"the reserve leaves no room: {reserve + reserve_each} of {limit}")
     if (max_stretches is None) != (count_stretches is None):
         raise ValueError("max_stretches and count_stretches are given together")
     if max_stretches is not None and max_stretches < 1:
         raise ValueError(f"the limit of stretches must be at least 1, not {max_stretches}")
+    limit -= reserve_each
     parts: list[list[Block]] = [[]]
     for block in blocks:
         if not block.text:

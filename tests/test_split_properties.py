@@ -17,7 +17,7 @@ TOKENS = [
 ]  # fmt: skip
 MEASURES = [pytest.param(len, id="characters"), pytest.param(utf16_units, id="utf16")]
 
-type Flat = list[tuple[str, frozenset[Style], str | None, BlockKind, str | None]]
+type Flat = list[tuple[str, frozenset[Style], str | None, bool, BlockKind, str | None]]
 
 
 TEXTS = st.lists(st.sampled_from(TOKENS), max_size=6).map("".join)
@@ -26,6 +26,7 @@ RUNS = st.builds(
     TEXTS,
     st.frozensets(st.sampled_from(list(Style)), max_size=3),
     st.sampled_from([None, "https://a.example/", "https://b.example/"]),
+    st.booleans(),
 )
 RUN_LISTS = st.lists(RUNS, max_size=3).map(tuple)
 BLOCKS = st.one_of(
@@ -47,15 +48,24 @@ def count_stretches(blocks: Sequence[Block]) -> int:
     return groups
 
 
-type Case = tuple[list[Block], int, int, int | None]
-"""Blocks, a limit, a reserve and the second limit (None: no second limit)."""
+type Case = tuple[list[Block], int, int, int | None, int]
+"""Blocks, a limit, a reserve for the first part, the second limit (None: no second limit) and a
+reserve for every part."""
 
 
 def run_split(case: Case, measure: Measure) -> list[list[Block]]:
-    some, limit, reserve, most = case
+    some, limit, reserve, most, each = case
     if most is None:
-        return split(some, limit, measure, reserve)
-    return split(some, limit, measure, reserve, max_stretches=most, count_stretches=count_stretches)
+        return split(some, limit, measure, reserve, reserve_each=each)
+    return split(
+        some,
+        limit,
+        measure,
+        reserve,
+        reserve_each=each,
+        max_stretches=most,
+        count_stretches=count_stretches,
+    )
 
 
 @st.composite
@@ -67,16 +77,18 @@ def cases(draw: st.DrawFn, measure: Measure) -> Case:
         (measure(g) for b in some for g in graphemes(b.text)),
         default=1,
     )
-    limit = draw(st.integers(widest, widest + 30))
-    reserve = draw(st.integers(0, limit - widest))
+    each = draw(st.one_of(st.just(0), st.integers(0, 8)))
+    limit = draw(st.integers(widest + each, widest + each + 30))
+    reserve = draw(st.integers(0, limit - each - widest))
     most = draw(st.one_of(st.none(), st.integers(1, 4)))
-    return some, limit, reserve, most
+    return some, limit, reserve, most, each
 
 
 def flat(parts_or_blocks: Sequence[Block]) -> Flat:
-    """Every character that is not white space, with its styles, link, kind and language."""
+    """Every character that is not white space, with its styles, link, tag flag, kind and
+    language."""
     return [
-        (char, run.styles, run.link, block.kind, block.language)
+        (char, run.styles, run.link, run.tag, block.kind, block.language)
         for block in parts_or_blocks
         for run in block.runs
         for char in run.text
@@ -93,10 +105,10 @@ def test_every_part_is_at_most_the_limit_long(measure: Measure) -> None:
     @FAST
     @given(data=cases(measure))
     def check(data: Case) -> None:
-        limit, reserve = data[1], data[2]
+        limit, reserve, each = data[1], data[2], data[4]
         parts = run_split(data, measure)
         for index, part in enumerate(parts):
-            room = limit - reserve if index == 0 else limit
+            room = limit - each - reserve if index == 0 else limit - each
             assert measure("\n\n".join(block.text for block in part)) <= room
 
     check()
@@ -131,7 +143,7 @@ def test_the_parts_text_is_the_inputs_text_except_for_white_space_at_the_cuts(
 
 
 @pytest.mark.parametrize("measure", MEASURES)
-def test_every_character_keeps_its_styles_and_its_link(measure: Measure) -> None:
+def test_every_character_keeps_its_styles_its_link_and_its_tag_flag(measure: Measure) -> None:
     @FAST
     @given(data=cases(measure))
     def check(data: Case) -> None:
@@ -170,13 +182,17 @@ def test_a_cut_leaves_no_white_space_at_the_start_or_end_of_a_piece(measure: Mea
     @FAST
     @given(data=cases(measure))
     def check(data: Case) -> None:
-        some, limit, reserve, most = data
+        some, limit, reserve, most, each = data
         trimmed = [
-            Block(b.kind, (Run(b.text.strip(), b.runs[0].styles, b.runs[0].link),), b.language)
+            Block(
+                b.kind,
+                (Run(b.text.strip(), b.runs[0].styles, b.runs[0].link, b.runs[0].tag),),
+                b.language,
+            )
             for b in some
             if b.kind != "preformatted" and b.runs and b.text.strip()
         ]
-        parts = run_split((trimmed, limit, reserve, most), measure)
+        parts = run_split((trimmed, limit, reserve, most, each), measure)
         for block in (block for part in parts for block in part):
             assert block.text == block.text.strip()
 

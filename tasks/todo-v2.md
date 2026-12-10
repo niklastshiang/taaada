@@ -7,7 +7,8 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
 
 ## Phase 1: from a channel post to the parts, offline
 
-- [ ] **split-6: A reserve in every part** (S)
+- [x] **split-6: A reserve in every part** (S): done 2026-12-10; also the tag flag on `Run`,
+  kept across cuts like a link, for the hashtags of `relay`.
   - Acceptance: `split` takes a reserve for every part besides the one for the first; no part is
     longer than the limit minus its reserves; with both zero nothing changes (all existing tests
     pass unchanged). The properties of SPEC-split.md hold with the new reserve. SPEC-split.md
