@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  Latest: <a href="https://github.com/niklastshiang/taaada/releases/tag/1">Release 1: Releases post themselves to Telegram</a>
+</p>
+
+<p align="center">
   <a href="LICENSE"><img src="docs/badges/facts-license.svg" alt="license: MIT" /></a>
   <img src="docs/badges/facts-python.svg" alt="python 3.14" />
   <img src="docs/badges/facts-coverage.svg" alt="coverage" />
@@ -33,7 +37,7 @@
 ## `> WHAT IS THIS`
 
 **Taaada** is for one person: its owner. A public Telegram channel is to be the only place where
-he writes. Taaada will have two jobs. Neither exists yet.
+he writes. Taaada has two jobs. Announcing works; relaying does not exist yet.
 
 - **Relaying.** What he writes by hand in the channel also appears on his Mastodon and Bluesky
   accounts. A long text becomes a thread, not a cut-off post with a link.
@@ -68,14 +72,45 @@ Taaada talks to the three services with plain HTTP calls and no library per serv
 
 ## `> STATUS`
 
-**Day 1, 2026-12-10. Nothing runs yet.** The decisions are written down, the checks are in place
-and CI is green. There is no Telegram, Mastodon or Bluesky code. The only command is the
-skeleton:
+**Release 1: announcing works.** A project of the owner calls Taaada's reusable workflow when it
+publishes a release, and the release notes appear in the Telegram channel: GitHub's Markdown
+rendered as Telegram HTML, in at most three messages, the first with sound. It was tested in a
+scratch repository: a published release and a run started by hand both posted to a private
+test channel, and a run from a branch was refused the token. Relaying to Mastodon and Bluesky
+does not exist yet.
+
+The two steps are also commands. `prepare` posts nothing; `send` posts to the channel it is given.
 
 ```console
-uv run taaada --version
 uv run taaada --help
+uv run taaada announce-release prepare --repository niklastshiang/stickler --tag v17 --project Stickler
+uv run taaada announce-release send --channel <id or @name>   # reads TELEGRAM_BOT_TOKEN from the environment
 ```
+
+A project calls the workflow like this
+([`SPEC-announce-release.md`](SPEC-announce-release.md) has the details). The caller's
+environment `announce` holds the two secrets:
+
+```yaml
+# .github/workflows/announce.yml in the announcing project
+on:
+  release:
+    types: [published]
+jobs:
+  announce:
+    permissions:
+      contents: read
+      actions: read
+    uses: niklastshiang/taaada/.github/workflows/announce-release.yml@<full commit sha>
+    with:
+      project: Stickler
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
+```
+
+Next: Stickler and saeksiboii call the workflow, pinned to release 1. Version 1 stays unchecked
+below until both have announced a release on their own.
 
 The plan, in four versions ([`SPEC.md`](SPEC.md)):
 

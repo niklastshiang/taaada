@@ -2,7 +2,7 @@
   "device": "bluefin",
   "days": {
     "2026-12-10": {
-      "active_minutes": 145,
+      "active_minutes": 192,
       "models": {
         "<synthetic>": {
           "responses": 2,
@@ -12,18 +12,18 @@
           "cache_write": 0
         },
         "claude-fable-5-2": {
-          "responses": 131,
-          "input": 372,
-          "output": 184904,
-          "cache_read": 26099610,
-          "cache_write": 457625
+          "responses": 134,
+          "input": 378,
+          "output": 186460,
+          "cache_read": 26487841,
+          "cache_write": 459525
         },
         "claude-haiku-5-5": {
-          "responses": 22,
-          "input": 46,
-          "output": 29182,
-          "cache_read": 221305,
-          "cache_write": 369856
+          "responses": 28,
+          "input": 58,
+          "output": 33238,
+          "cache_read": 415785,
+          "cache_write": 413618
         },
         "claude-haiku-5-5 (long prompt)": {
           "responses": 5,
@@ -32,12 +32,19 @@
           "cache_read": 714371,
           "cache_write": 112176
         },
+        "claude-opus-5-5": {
+          "responses": 66,
+          "input": 154,
+          "output": 47854,
+          "cache_read": 5798889,
+          "cache_write": 116200
+        },
         "claude-sonnet-5-5": {
-          "responses": 307,
-          "input": 624,
-          "output": 325387,
-          "cache_read": 23138316,
-          "cache_write": 844552
+          "responses": 327,
+          "input": 664,
+          "output": 342337,
+          "cache_read": 23900510,
+          "cache_write": 957592
         }
       }
     }
