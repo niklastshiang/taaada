@@ -52,3 +52,13 @@ names nothing of this project is proposed to the owner for `house-rules`. -->
 - **Next time:** After every push, wait for the run on `main` (`gh run watch`) before saying it
   is green; a test that reads a file outside `src/` and `tests/` adds it to mutmut's `also_copy`.
 - **Became a rule:** not yet.
+
+## A subagent writes the code before the tests unless the brief makes it show the red run
+
+- **Seen:** 2026-12-10, relay-7 (`b393cdf`); and again 2026-12-10, relay-6
+- **What happened:** Both briefs said "tests first (see them fail)". Two subagents wrote the
+  module first and said so in their reports; the tests then only confirmed what the code
+  already did, and the mutation score fell from 96.7 % to 95.5 %.
+- **Next time:** A brief for code asks for the failing test run in the report (the test names
+  and the error), before the code exists; a report without it goes back.
+- **Became a rule:** 2026-12-10, CLAUDE.md ("Who codes").

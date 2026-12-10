@@ -197,8 +197,11 @@ one real post.
 
 For the owner:
 
-4. **The accounts:** the Mastodon instance and handle, the Bluesky handle. They are settings for
-   `rollout`, not part of the code.
+4. **The accounts.** Settled (owner, 2026-12-10): Mastodon `@niklastshiang` on
+   `mastodon.social` (500 characters, a URL counts 23, read 2026-12-10), with a token of the
+   application "Taaada" that has `write:statuses` and `profile` only; Bluesky
+   `niklastshiang.bsky.social`, with an app password without access to direct messages. They
+   are settings for `rollout`, not part of the code.
 
 To settle while building:
 
