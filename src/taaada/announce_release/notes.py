@@ -7,29 +7,15 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
-from taaada.split import Block, Run, Style
+from taaada.split import Block, BlockKind, Run, Style
 
 MAX_DEPTH = 100
 """How deep elements nest in the tree; further start tags are not opened, so that nothing
 recurses without an end."""
 
 VOID_TAGS = frozenset(
-    [
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "param",
-        "source",
-        "track",
-        "wbr",
-    ]
+    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param"}
+    | {"source", "track", "wbr"}
 )
 """Tags that have no end tag."""
 
@@ -45,25 +31,13 @@ TAG_STYLES = {
 }
 """The tags that format the text inside them."""
 
-INLINE_TAGS = frozenset({*TAG_STYLES, "a", "br", "input"})
+INLINE_TAGS = frozenset({*TAG_STYLES, "a", "br", "input", "img"})
 """The tags that stay inside the paragraph they are in."""
 
 HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 CONTAINERS = frozenset(
-    [
-        "p",
-        "div",
-        "section",
-        "article",
-        "aside",
-        "header",
-        "footer",
-        "main",
-        "nav",
-        "figure",
-        "figcaption",
-        "li",
-    ]
+    {"p", "section", "article", "aside", "header", "footer", "main", "nav", "figure"}
+    | {"figcaption", "li", "details", "dl", "dt", "dd", "center", "address"}
 )
 """Tags that hold blocks of their own, or text that is a paragraph."""
 
@@ -72,6 +46,14 @@ INDENT = "    "
 BOX_EMPTY = "☐ "
 BOX_CHECKED = "☑ "
 LINK_SCHEMES = ("http://", "https://")
+DROPPED_TAGS = frozenset({"script", "style"})
+"""Tags whose content is not text a reader sees; it is dropped entirely."""
+RULE = "———"
+PICTURE = "picture"
+CELL_SEPARATOR = " | "
+BLOCK_SEPARATOR = "\n\n"
+FIRST_NUMBER_LIMIT = 1_000_000_000
+"""A list starts below this number, or at 1."""
 
 
 @dataclass
@@ -175,8 +157,13 @@ def inline_runs(
 
 
 def _inline_node(node: Node, styles: frozenset[Style], link: str | None) -> list[Run]:
+    if node.tag in DROPPED_TAGS:
+        return []
     if node.tag == "br":
         return [Run("\n", styles, link)]
+    if node.tag == "img":
+        alt = collapse(node.attrs.get("alt", "")).strip()
+        return [Run(alt or PICTURE, styles, safe_link(node.attrs.get("src")))]
     if node.tag in TAG_STYLES:
         styles = styles | {TAG_STYLES[node.tag]}
     if node.tag == "a":
@@ -185,6 +172,13 @@ def _inline_node(node: Node, styles: frozenset[Style], link: str | None) -> list
 
 
 # Blocks
+
+
+def _text_block(kind: BlockKind, runs: Sequence[Run]) -> list[Block]:
+    """The block of these runs, or none if there is no text in them but white space."""
+    if not any(run.text.strip() for run in runs):
+        return []
+    return [Block(kind, tuple(runs))]
 
 
 @dataclass
@@ -197,10 +191,8 @@ class _Flow:
     pending: list[Run] = field(default_factory=list)
 
     def close(self) -> None:
-        runs = tidy(self.pending)
+        self.blocks.extend(_text_block("paragraph", tidy(self.pending)))
         self.pending.clear()
-        if runs:
-            self.blocks.append(Block("paragraph", tuple(runs)))
 
 
 def blocks_of(nodes: Sequence[Node | str], depth: int) -> list[Block]:
@@ -215,6 +207,8 @@ def blocks_of(nodes: Sequence[Node | str], depth: int) -> list[Block]:
 def _add(flow: _Flow, node: Node | str) -> None:
     if isinstance(node, str):
         flow.pending.append(Run(collapse(node)))
+    elif node.tag in DROPPED_TAGS:
+        return
     elif node.tag in INLINE_TAGS:
         flow.pending.extend(_inline_node(node, frozenset(), None))
     elif node.tag in BLOCK_HANDLERS:
@@ -230,16 +224,17 @@ def _container(node: Node, depth: int) -> list[Block]:
 
 
 def _heading(node: Node, depth: int) -> list[Block]:
-    runs = tidy(inline_runs(node.children, frozenset({Style.BOLD}), None))
-    return [Block("paragraph", tuple(runs))] if runs else []
+    return _text_block("paragraph", tidy(inline_runs(node.children, frozenset({Style.BOLD}), None)))
 
 
 def _start(node: Node) -> int:
-    """The number an ordered list starts at: its `start`, or 1 if that is not a number."""
+    """The number an ordered list starts at: its `start`, or 1 if that is not a number
+    between 0 and a billion."""
     try:
-        return int(node.attrs.get("start", "1"))
+        number = int(node.attrs.get("start", "1"))
     except ValueError:
         return 1
+    return number if 0 <= number < FIRST_NUMBER_LIMIT else 1
 
 
 def _checkbox(nodes: Sequence[Node | str]) -> str | None:
@@ -281,15 +276,112 @@ def _list(node: Node, depth: int) -> list[Block]:
         if line:
             runs.extend([Run("\n")] if runs else [])
             runs.extend(line)
-    merged = merge(runs)
-    return [Block("paragraph", tuple(merged))] if merged else []
+    return _text_block("paragraph", merge(runs))
+
+
+def _rule(node: Node, depth: int) -> list[Block]:
+    return [Block("paragraph", (Run(RULE),))]
+
+
+def raw_text(nodes: Sequence[Node | str]) -> str:
+    """The text of the nodes as it is, a `br` as a line break; what is dropped is not in it."""
+    parts: list[str] = []
+    for node in nodes:
+        if isinstance(node, str):
+            parts.append(node)
+        elif node.tag == "br":
+            parts.append("\n")
+        elif node.tag not in DROPPED_TAGS:
+            parts.append(raw_text(node.children))
+    return "".join(parts)
+
+
+def _class_value(node: Node, prefix: str) -> str | None:
+    """What follows `prefix` in the first class of the node that starts with it."""
+    for name in node.attrs.get("class", "").split():
+        if name.startswith(prefix) and len(name) > len(prefix):
+            return name[len(prefix) :]
+    return None
+
+
+def _code_block(pre: Node, inherited: str | None) -> list[Block]:
+    """A `pre` as a code block. Its language is its `lang`, else the `language-` class of the
+    `code` in it, else the one the `div` around it names. Its text keeps all white space except
+    the last line break; syntax-highlighting spans only add formatting and are dropped."""
+    language = pre.attrs.get("lang", "").strip() or None
+    for child in pre.children:
+        if language is None and isinstance(child, Node) and child.tag == "code":
+            language = _class_value(child, "language-")
+    text = raw_text(pre.children).removesuffix("\n")
+    if not text.strip():
+        return []
+    return [Block("preformatted", (Run(text),), language or inherited)]
+
+
+def _pre(node: Node, depth: int) -> list[Block]:
+    return _code_block(node, None)
+
+
+def _div(node: Node, depth: int) -> list[Block]:
+    """GitHub's `div.highlight` around a `pre` is a code block, its language in the class."""
+    pre = next((c for c in node.children if isinstance(c, Node) and c.tag == "pre"), None)
+    if "highlight" in node.attrs.get("class", "").split() and pre is not None:
+        return _code_block(pre, _class_value(node, "highlight-source-"))
+    return _container(node, depth)
+
+
+def _quote(node: Node, depth: int) -> list[Block]:
+    """A quote. Telegram cannot nest quotes, so what is inside, a quote too, is flattened into
+    paragraphs of this one, a blank line apart; code becomes inline code."""
+    runs: list[Run] = []
+    for block in blocks_of(node.children, depth):
+        if runs:
+            runs.append(Run(BLOCK_SEPARATOR))
+        if block.kind == "preformatted":
+            runs.extend(Run(run.text, frozenset({Style.CODE})) for run in block.runs)
+        else:
+            runs.extend(block.runs)
+    return _text_block("quote", merge(runs))
+
+
+def _rows(node: Node) -> Iterable[Node]:
+    """The rows of a table, in order; the rows of a table inside a cell are not among them."""
+    for child in node.children:
+        if isinstance(child, Node) and child.tag == "tr":
+            yield child
+        elif isinstance(child, Node):
+            yield from _rows(child)
+
+
+def _table(node: Node, depth: int) -> list[Block]:
+    """A table as a code block: a line for each row, the cells' plain text joined by a bar. A
+    table without rows is only a container, so that its text is kept."""
+    rows = list(_rows(node))
+    if not rows:
+        return _container(node, depth)
+    lines = [
+        CELL_SEPARATOR.join(
+            collapse(raw_text(cell.children)).strip()
+            for cell in row.children
+            if isinstance(cell, Node) and cell.tag in ("td", "th")
+        )
+        for row in rows
+    ]
+    text = "\n".join(lines)
+    return [Block("preformatted", (Run(text),))] if text.strip() else []
 
 
 BLOCK_HANDLERS: dict[str, Callable[[Node, int], list[Block]]] = {
     **dict.fromkeys(CONTAINERS, _container),
     **dict.fromkeys(HEADINGS, _heading),
+    "summary": _heading,
     "ul": _list,
     "ol": _list,
+    "hr": _rule,
+    "pre": _pre,
+    "div": _div,
+    "blockquote": _quote,
+    "table": _table,
 }
 
 

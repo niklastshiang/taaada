@@ -274,3 +274,328 @@ def test_a_list_after_text_in_the_same_parent_is_a_block_of_its_own() -> None:
 def test_nesting_that_is_deeper_than_any_real_document_does_not_raise() -> None:
     html = "<ul><li>" * 5000 + "deep" + "</li></ul>" * 5000
     assert "deep" in "".join(texts(html))
+
+
+# A list that starts at a number no list starts at
+
+
+def test_a_start_above_a_billion_or_below_zero_counts_from_one() -> None:
+    assert texts('<ol start="1000000000"><li>a</li></ol>') == ["1. a"]
+    assert texts('<ol start="-1"><li>a</li></ol>') == ["1. a"]
+
+
+def test_a_start_of_zero_or_just_below_a_billion_is_kept() -> None:
+    assert texts('<ol start="0"><li>a</li><li>b</li></ol>') == ["0. a\n1. b"]
+    assert texts('<ol start="999999999"><li>a</li></ol>') == ["999999999. a"]
+
+
+def test_a_start_with_four_thousand_digits_does_not_raise() -> None:
+    assert texts(f'<ol start="{"9" * 4300}"><li>a</li><li>b</li></ol>') == ["1. a\n2. b"]
+
+
+# Code blocks, in the three shapes GitHub gives them
+
+
+def test_a_highlighted_block_is_a_code_block_with_its_language_and_without_its_spans() -> None:
+    html = (
+        '<div class="highlight highlight-source-python" dir="auto"><pre class="notranslate">'
+        '<span class="pl-k">def</span> <span class="pl-en">f</span>'
+        '(<span class="pl-s1">x</span>):\n'
+        '    <span class="pl-k">return</span> x</pre></div>'
+    )
+    assert blocks_from_html(html) == [
+        Block("preformatted", (Run("def f(x):\n    return x"),), "python")
+    ]
+
+
+def test_a_highlighted_block_without_a_language_class_has_no_language() -> None:
+    html = '<div class="highlight"><pre>a\n  b</pre></div>'
+    assert blocks_from_html(html) == [Block("preformatted", (Run("a\n  b"),))]
+
+
+def test_a_pre_with_a_lang_attribute_is_a_code_block_with_that_language() -> None:
+    html = '<pre lang="python" class="notranslate"><code>print(1)\n</code></pre>'
+    assert blocks_from_html(html) == [Block("preformatted", (Run("print(1)"),), "python")]
+
+
+def test_a_code_with_a_language_class_inside_a_pre_gives_the_language() -> None:
+    html = '<pre><code class="notranslate language-rust">fn main() {}</code></pre>'
+    assert blocks_from_html(html) == [Block("preformatted", (Run("fn main() {}"),), "rust")]
+
+
+def test_a_code_block_without_a_language_has_none() -> None:
+    html = '<pre class="notranslate"><code class="notranslate">plain code\n</code></pre>'
+    assert blocks_from_html(html) == [Block("preformatted", (Run("plain code"),))]
+
+
+def test_the_language_of_the_pre_wins_over_the_one_of_its_code_and_its_div() -> None:
+    html = (
+        '<div class="highlight highlight-source-go"><pre lang="c">'
+        '<code class="language-rust">x</code></pre></div>'
+    )
+    assert blocks_from_html(html)[0].language == "c"
+    html = '<div class="highlight highlight-source-go"><pre><code class="language-rust">x</code>'
+    assert blocks_from_html(html + "</pre></div>")[0].language == "rust"
+
+
+def test_a_code_block_keeps_its_white_space_and_loses_only_its_last_line_break() -> None:
+    html = "<pre><code>  a\n\n    b  \n\n</code></pre>"
+    assert blocks_from_html(html) == [Block("preformatted", (Run("  a\n\n    b  \n"),))]
+
+
+def test_a_line_break_tag_in_a_code_block_is_a_line_break() -> None:
+    assert blocks_from_html("<pre>a<br>b</pre>")[0].text == "a\nb"
+
+
+def test_a_code_block_without_text_gives_no_block() -> None:
+    assert blocks_from_html('<pre><code class="language-c">  \n</code></pre>') == []
+    assert blocks_from_html('<div class="highlight"><pre></pre></div>') == []
+
+
+def test_a_highlight_div_without_a_pre_is_an_ordinary_container() -> None:
+    assert blocks_from_html('<div class="highlight">text</div>') == [paragraph(Run("text"))]
+
+
+def test_a_code_block_ends_the_paragraph_before_it_and_starts_a_new_one_after_it() -> None:
+    kinds = [b.kind for b in blocks_from_html("a<pre>x</pre>b")]
+    assert kinds == ["paragraph", "preformatted", "paragraph"]
+
+
+# Quotes
+
+
+def test_a_quote_is_a_quote_block() -> None:
+    assert blocks_from_html("<blockquote>\n<p>quoted <b>text</b></p>\n</blockquote>") == [
+        Block("quote", (Run("quoted "), Run("text", BOLD)))
+    ]
+
+
+def test_the_paragraphs_of_a_quote_are_separated_by_a_blank_line() -> None:
+    blocks = blocks_from_html("<blockquote><p>a</p><p>b</p></blockquote>")
+    assert [(b.kind, b.text) for b in blocks] == [("quote", "a\n\nb")]
+
+
+def test_a_nested_quote_is_flattened_into_the_outer_one() -> None:
+    html = "<blockquote><p>a</p><blockquote><p>b</p><blockquote>c</blockquote></blockquote>"
+    html += "</blockquote>"
+    blocks = blocks_from_html(html)
+    assert [(b.kind, b.text) for b in blocks] == [("quote", "a\n\nb\n\nc")]
+
+
+def test_a_list_in_a_quote_keeps_its_lines_and_a_code_block_in_it_becomes_code() -> None:
+    html = "<blockquote><ul><li>a</li></ul><pre>x = 1</pre></blockquote>"
+    assert blocks_from_html(html) == [
+        Block("quote", (Run("• a\n\n"), Run("x = 1", frozenset({Style.CODE}))))
+    ]
+
+
+def test_a_quote_without_text_gives_no_block() -> None:
+    assert blocks_from_html("<blockquote>\n<p> </p></blockquote>") == []
+
+
+# Pictures
+
+
+def test_a_picture_is_its_alternative_text_as_a_link_to_the_picture() -> None:
+    html = '<p><img src="https://camo.githubusercontent.com/x" alt="alt text" style="a"></p>'
+    assert blocks_from_html(html) == [
+        paragraph(Run("alt text", frozenset(), "https://camo.githubusercontent.com/x"))
+    ]
+
+
+def test_a_picture_without_alternative_text_is_the_word_picture() -> None:
+    assert blocks_from_html('<p><img src="https://a.x/b.png" alt=""></p>') == [
+        paragraph(Run("picture", frozenset(), "https://a.x/b.png"))
+    ]
+    assert texts('<p><img src="https://a.x/b.png"></p>') == ["picture"]
+    assert texts('<p><img src="https://a.x/b.png" alt="  \n "></p>') == ["picture"]
+
+
+def test_the_picture_not_the_link_around_it_is_what_the_text_links_to() -> None:
+    html = '<p><a href="https://camo.x/y"><img src="https://camo.x/y" alt="shot"></a></p>'
+    assert blocks_from_html(html) == [paragraph(Run("shot", frozenset(), "https://camo.x/y"))]
+    html = '<p><a href="https://page.x/"><img src="https://img.x/p.png" alt="shot"></a></p>'
+    assert blocks_from_html(html) == [paragraph(Run("shot", frozenset(), "https://img.x/p.png"))]
+
+
+def test_a_picture_with_an_address_that_is_not_http_gets_no_link() -> None:
+    html = '<p><a href="https://page.x/"><img src="data:image/png;base64,AAAA" alt="x"></a></p>'
+    assert blocks_from_html(html) == [paragraph(Run("x"))]
+    assert blocks_from_html('<img alt="x">') == [paragraph(Run("x"))]
+
+
+def test_a_picture_between_words_stays_in_the_paragraph() -> None:
+    assert texts('<p>see <img src="https://a.x/b" alt="this"> now</p>') == ["see this now"]
+
+
+# Tables
+
+
+def test_a_table_is_a_code_block_with_a_row_a_line_and_cells_joined_by_a_bar() -> None:
+    html = (
+        '<markdown-accessiblity-table><table role="table">\n<thead>\n<tr>\n<th>a</th>\n'
+        '<th align="center">b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>1</td>\n'
+        '<td align="center"><strong>2</strong> x</td>\n</tr>\n<tr><td>3</td><td></td></tr>\n'
+        "</tbody>\n</table></markdown-accessiblity-table>"
+    )
+    assert blocks_from_html(html) == [Block("preformatted", (Run("a | b\n1 | 2 x\n3 | "),))]
+
+
+def test_the_text_of_a_cell_is_plain_and_on_one_line() -> None:
+    html = (
+        '<table><tr><td>a<br>b\n  c <a href="https://x.y/">d</a> <code>e</code></td></tr></table>'
+    )
+    assert blocks_from_html(html) == [Block("preformatted", (Run("a b c d e"),))]
+
+
+def test_a_table_without_cells_gives_no_block() -> None:
+    assert blocks_from_html("<table><thead></thead><tbody><tr></tr></tbody></table>") == []
+
+
+def test_a_table_inside_a_table_cell_is_not_a_row_of_the_outer_table() -> None:
+    html = "<table><tr><td>a<table><tr><td>inner</td></tr></table></td></tr></table>"
+    assert blocks_from_html(html) == [Block("preformatted", (Run("ainner"),))]
+
+
+def test_a_table_ends_the_paragraph_before_it() -> None:
+    kinds = [b.kind for b in blocks_from_html("a<table><tr><td>x</td></tr></table>b")]
+    assert kinds == ["paragraph", "preformatted", "paragraph"]
+
+
+# Horizontal rule
+
+
+def test_a_horizontal_rule_is_a_paragraph_of_three_dashes() -> None:
+    assert blocks_from_html("<p>a</p><hr><p>b</p>") == [
+        paragraph(Run("a")),
+        paragraph(Run("———")),
+        paragraph(Run("b")),
+    ]
+
+
+def test_a_self_closing_rule_is_a_rule_too() -> None:
+    assert texts("<hr/>") == ["———"]
+
+
+# Folded sections
+
+
+def test_a_folded_section_is_its_summary_in_bold_and_then_its_content() -> None:
+    html = (
+        '<details><summary>Sum</summary>\n<p dir="auto">Inner <strong>text</strong></p>\n</details>'
+    )
+    assert blocks_from_html(html) == [
+        paragraph(Run("Sum", BOLD)),
+        paragraph(Run("Inner "), Run("text", BOLD)),
+    ]
+
+
+def test_a_folded_section_without_a_summary_is_just_its_content() -> None:
+    assert texts("<details><p>a</p></details>") == ["a"]
+
+
+def test_a_summary_holding_formatting_stays_bold_and_keeps_it() -> None:
+    html = "<details><summary>a <i>b</i></summary>c</details>"
+    assert blocks_from_html(html) == [
+        paragraph(Run("a ", BOLD), Run("b", BOLD | ITALIC)),
+        paragraph(Run("c")),
+    ]
+
+
+# Any other tag keeps its text
+
+
+@pytest.mark.parametrize(
+    "tag", ["span", "kbd", "sub", "sup", "u", "ins", "tt", "font", "x-y", "foo"]
+)
+def test_a_tag_that_is_not_known_keeps_its_text_without_formatting(tag: str) -> None:
+    assert blocks_from_html(f"<p>a <{tag} class=x>b</{tag}> c</p>") == [paragraph(Run("a b c"))]
+
+
+def test_an_unknown_tag_around_blocks_keeps_each_of_them() -> None:
+    assert texts("<custom><p>a</p><ul><li>b</li></ul></custom>") == ["a", "• b"]
+
+
+def test_a_definition_list_gives_a_paragraph_for_each_term_and_definition() -> None:
+    assert texts("<dl><dt>t</dt><dd>d</dd></dl>") == ["t", "d"]
+
+
+def test_a_div_is_a_paragraph_of_its_own() -> None:
+    assert texts("<div>a</div><div>b</div>") == ["a", "b"]
+
+
+# Safety
+
+
+@pytest.mark.parametrize("tag", ["script", "style"])
+def test_the_content_of_script_and_style_is_dropped_entirely(tag: str) -> None:
+    html = f"<p>before</p><{tag}>alert('x'); a &lt; b</{tag}><p>after<{tag}>y</{tag}></p>"
+    assert texts(html) == ["before", "after"]
+
+
+def test_script_inside_inline_tags_a_list_a_heading_a_table_and_a_code_block_is_dropped() -> None:
+    html = (
+        "<p><b>a<script>x1</script></b></p><ul><li>b<script>x2</script></li></ul>"
+        "<h2>c<style>x3</style></h2><table><tr><td>d<script>x4</script></td></tr></table>"
+        "<pre>e<script>x5</script></pre><a href='https://a.x/'>f<script>x6</script></a>"
+    )
+    assert texts(html) == ["a", "• b", "c", "d", "e", "f"]
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        " javascript:alert(1)",
+        "data:text/html;base64,AAAA",
+        "tg://resolve?domain=x",
+        "ftp://a.example/",
+        "mailto:a@b.example",
+        "/relative/path",
+        "relative.html",
+        "//a.example/x",
+        "httpx://a.example/",
+        "http",
+        "",
+    ],
+)
+def test_a_link_whose_address_is_not_http_or_https_keeps_its_text_and_gets_no_link(
+    address: str,
+) -> None:
+    html = f'<p>see <a href="{address}">the <b>page</b></a></p>'
+    assert blocks_from_html(html) == [paragraph(Run("see the "), Run("page", BOLD))]
+
+
+def test_text_that_looks_like_telegram_tags_stays_text() -> None:
+    blocks = blocks_from_html("<p>&lt;b&gt;bold?&lt;/b&gt; &lt;a href=&quot;x&quot;&gt;</p>")
+    assert blocks == [paragraph(Run('<b>bold?</b> <a href="x">'))]
+
+
+def test_telegram_tags_as_text_are_escaped_by_render() -> None:
+    from taaada.telegram import render
+
+    blocks = blocks_from_html("<p>&lt;b&gt;x&lt;/b&gt; &lt;script&gt;</p>")
+    assert render(blocks) == "&lt;b&gt;x&lt;/b&gt; &lt;script&gt;"
+
+
+def test_a_comment_a_doctype_and_a_cdata_section_are_no_text() -> None:
+    assert texts("<!doctype html><!-- hidden --><p>a</p><![CDATA[ b ]]>") == ["a"]
+
+
+def test_html_that_is_broken_in_every_way_still_gives_the_text() -> None:
+    assert texts("<p><b>a<i>b</p></i></b>c<<p>d</ ><") == ["ab", "c<", "d<"]
+
+
+def test_nesting_of_every_kind_that_is_deeper_than_any_real_document_does_not_raise() -> None:
+    for tag in ("b", "blockquote", "div", "details", "table", "ul", "a", "h1"):
+        html = f"<{tag}>" * 3000 + "deep" + f"</{tag}>" * 3000
+        assert "deep" in "".join(texts(html))
+
+
+def test_a_table_without_rows_keeps_its_text() -> None:
+    assert texts("<table>a<tbody>b</tbody></table>") == ["ab"]
+
+
+def test_text_that_is_only_white_space_of_any_kind_is_no_block() -> None:
+    assert blocks_from_html("<p>\x1f\u00a0</p><h2>\x1f</h2><blockquote>\x1f</blockquote>") == []
