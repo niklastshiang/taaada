@@ -155,9 +155,10 @@ checkpoint. Sizes: S is one or two files, M three to five.
   a subagent brings it in line with what exists (found in review, 2026-12-10). Done 2026-12-10.
 
 - [x] `scripts/check.sh full` green, mutation score at least 95 % (96.5 %, 2026-12-10).
-- [ ] By hand, with the owner: `prepare` and `send` for release 17 of Stickler; the message on
-  the test channel looks like the one in the spec.
-- [ ] The owner has seen it and says whether anything in the layout should change.
+- [x] By hand, with the owner: `prepare` and `send` for release 17 of Stickler; the message on
+  the test channel looks like the one in the spec (2026-12-10, one part).
+- [x] The owner has seen it and says whether anything in the layout should change: "Sieht gut
+  aus alles" (2026-12-10).
 
 ## Phase 3: the workflow, and the two projects
 
