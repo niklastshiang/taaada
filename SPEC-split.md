@@ -18,8 +18,9 @@ Mastodon and Bluesky with other limits and other ways to count.
 - `Block`: one of paragraph, preformatted (with an optional language), quote; a list of runs.
   A heading is a paragraph whose runs are bold. A list item is a paragraph that starts with its
   bullet or number. A blank line separates blocks when they are put together.
-- `Measure`: a function from a string to its length. Version 1 ships `utf16_units`.
-- `split(blocks, limit, measure) -> list[list[Block]]`
+- `Measure`: a function from a string to its length. Telegram counts code points, which is
+  Python's `len` (see *Settled on the test channel*). `utf16_units` exists as well.
+- `split(blocks, limit, measure, reserve=0, ...) -> list[list[Block]]`
 - `length(blocks, measure) -> int`: the length of the blocks put together, formatting not
   counted, separators counted.
 
@@ -45,6 +46,12 @@ Mastodon and Bluesky with other limits and other ways to count.
    longer than the room it has is an error (`ValueError`), not a loop.
 8. Blocks are put together with a blank line, and that separator counts toward the limit. A
    block without text is skipped; no blocks give no parts.
+10. A second limit, for formatting: the caller can give the largest number of formatted
+    stretches a part may hold and a function that counts them in a list of blocks. A part
+    never holds more. Blocks are kept whole where they fit; a single block with more formatted
+    stretches than the limit is cut between two runs, at the last run boundary that fits.
+    Telegram keeps only the first 100 formatted stretches of a message and silently shows the
+    rest as plain text, which would drop the address of a link.
 9. A measure has to add up over graphemes: the length of a text is the sum of the lengths of
    its graphemes. `len` and `utf16_units` do.
 
@@ -69,11 +76,22 @@ Mastodon and Bluesky with other limits and other ways to count.
 - Finding links in plain text and Bluesky's byte offsets: version 2.
 - Numbering the parts ("2/3"): the caller's business, see `announce-release`.
 
-## Open
+## Settled on the test channel
 
-- Telegram says "1-4096 characters after entities parsing" and does not say what a character
-  is. Version 1 counts UTF-16 code units, the stricter reading. A message of 4096 emoji on the
-  test channel shows whether that is needed; if not, the measure changes and nothing else.
+Sent by hand to the private test channel on 2026-12-10, through the Bot API:
+
+| Message | Telegram |
+|---|---|
+| 4096 letters | accepted |
+| 4097 letters | refused: "Bad Request: message is too long" |
+| 4096 emoji (8192 UTF-16 units) | accepted |
+| 2048 flags (4096 code points, 2048 graphemes) | accepted |
+| 2049 flags (4098 code points) | refused |
+| 100, 101 and 300 formatted stretches | all accepted; the answer listed 100 formatted stretches each time |
+
+So "1-4096 characters after entities parsing" counts code points, not UTF-16 units and not
+graphemes: the measure for Telegram is `len`. And a message keeps at most 100 formatted
+stretches, without an error: rule 10.
 
 ## Sources
 

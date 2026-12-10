@@ -68,13 +68,32 @@ preview is asked for, and `disable_notification` when silent.
 - Sending faster than one message per second to a chat: Telegram's FAQ advises against it, and
   `announce-release` waits between parts.
 
-## Open
+## Settled while building and on the test channel
 
-- The Bot API names no limit for the number of formatted stretches in one message. If the test
-  channel shows one, `split` gets a second limit.
-- Which admin right `sendMessage` needs in a channel is not written down in so many words;
-  `can_post_messages` is the evident one and is what the bot gets ([ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md)).
-  The test channel confirms it.
+Readings the build pinned by tests (2026-12-10):
+
+- Styles nest in a fixed order: the link outside, then bold, italic, underline, strikethrough.
+- A link is written when the address starts with `http://`, `https://` or `tg://`, in any case.
+- A paragraph or a quote is trimmed at both ends; a block of white space only is skipped;
+  preformatted text is never trimmed.
+- The two kinds of repeats have a budget each: up to 3 after `retry_after`, and 2, 4, 8 s.
+- "Network error" means the connection could not be made (a connect error or a connect
+  timeout). Everything else that gives no answer is not repeated, because the request may have
+  arrived.
+- A 429 without a usable `retry_after`, or a `retry_after` above 60 s, fails at once.
+- An answer that is not JSON, or not the expected shape, is an "unexpected answer (HTTP n)".
+
+Sent by hand to the private test channel on 2026-12-10:
+
+- A message with every style, a link, two code blocks and a quote was accepted. The owner has
+  still to say whether it looks right in his apps.
+- The limit of a message counts code points, and a message keeps at most 100 formatted
+  stretches; both are in SPEC-split.md, *Settled on the test channel*. `telegram` therefore
+  offers `formatted_stretches(blocks)`, the number of tags `render` writes for them, and
+  `render` joins neighbouring runs of the same formatting into one tag.
+- A wrong chat name gives "Telegram answered 400: Bad Request: chat not found".
+- The bot's only right in the test channel is posting, and `sendMessage` worked: the right is
+  `can_post_messages`.
 
 ## Sources
 

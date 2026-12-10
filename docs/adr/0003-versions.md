@@ -49,6 +49,7 @@ two questions that reopened ADR 0002 for a moment.
 | pytest-cov | 7.1.0 | 2026-03-21 |
 | coverage | 7.18.0 | 2026-11-29 |
 | mutmut | 3.10.0 | 2026-12-02 |
+| types-regex (added 2026-12-10, see below) | 2026.12.8.20261209 | 2026-12-09 |
 | gitleaks | 8.30.1 | 2026-03-21 |
 | `actions/checkout` | v7.0.1, `3d3c42e5aac5ba805825da76410c181273ba90b1` | 2026-07-20 |
 | `astral-sh/setup-uv` | v10.4.2, `36300bab3f61b84e19f32b6bd26b7897f3c7e951` | 2026-12-03 |
@@ -62,6 +63,11 @@ it ("No interpreter found for Python 3.14.11"). `.python-version` therefore pins
 newest 3.14 this uv offers and the version the server runs. It moves on with the next uv update.
 
 The tests stand in for the three services with `httpx.MockTransport`; no mock package.
+
+Added on 2026-12-10, the owner's word "aufnehmen": `types-regex`, the type stubs for `regex`
+from typeshed (Apache-2.0, a development dependency only, written for `regex==2026.12.8`).
+`regex` ships no types, and without the stubs `mypy --strict` could only be kept quiet by
+loading the package in a roundabout way. Source: https://pypi.org/pypi/types-regex/json.
 
 The code is written against these API versions:
 

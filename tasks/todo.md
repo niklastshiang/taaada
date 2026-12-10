@@ -50,7 +50,7 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
   - Files: `src/taaada/split.py`, `tests/test_split.py`, `tests/test_split_properties.py`.
   - Depends on: split-2.
-- [ ] **split-4: A cut code block keeps its indentation** (S)
+- [x] **split-4: A cut code block keeps its indentation** (S): done 2026-12-10, `b6d6301`.
   - Found in the review of split-3: a cut drops all white space on both sides, so the second
     piece of a cut preformatted block loses the indentation of its first line.
   - Acceptance: rule 5 of the spec as it reads now: a preformatted block is cut after a line
@@ -60,20 +60,20 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
   - Files: `src/taaada/split.py`, its two test files.
   - Depends on: split-3.
-- [ ] **telegram-1: Rendering blocks as Telegram's HTML** (S)
+- [x] **telegram-1: Rendering blocks as Telegram's HTML** (S): done 2026-12-10, `078bd5b`.
   - Acceptance: rules 1 to 4 of the spec; the properties: every `<` belongs to an allowed tag,
     tags are balanced and correctly nested, unescaping gives back the text.
   - Verify: `uv run --locked pytest -q tests/test_telegram.py tests/test_telegram_properties.py`
   - Files: `src/taaada/telegram.py`, its two test files.
   - Depends on: split-1.
-- [ ] **telegram-2: Sending a message** (S)
+- [x] **telegram-2: Sending a message** (S): done 2026-12-10, `a461540`.
   - Acceptance: against `httpx.MockTransport` the request is exactly what the Bot API documents
     (path, method, JSON body, 30 s timeout); the message id comes back; `ok: false` raises
     `TelegramError` with code and description; the token is in no `str`, `repr` or traceback.
   - Verify: `uv run --locked pytest -q tests/test_telegram.py`
   - Files: `src/taaada/telegram.py`, `tests/test_telegram.py`.
   - Depends on: telegram-1.
-- [ ] **telegram-3: Trying again** (S)
+- [x] **telegram-3: Trying again** (S): done 2026-12-10, `45cf24f`.
   - Acceptance: rules 6 and 7: `retry_after` honoured, at most 3 times and 60 s; 2, 4, 8 s after
     a network error or 5xx; no repeat after a timeout once the request was sent. The waits are
     checked with a clock the test controls; no test sleeps.
@@ -83,12 +83,28 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ### Checkpoint: the first message
 
-- [ ] `scripts/check.sh full` green, mutation score at least 95 %.
-- [ ] By hand, with the owner, on the private test channel: a message with every style, a link,
-  a code block with a language and a quote looks right; 4096 emoji in one message (does
-  Telegram count UTF-16 units?); a message with several hundred formatted stretches; a wrong
-  chat name gives a readable error. What was found is written into the two specs.
-- [ ] The owner has seen the message.
+- [x] `scripts/check.sh full` green, mutation score 96.5 % (2026-12-10).
+- [x] By hand on the private test channel (2026-12-10): the message with every style was
+  accepted; Telegram counts code points, not UTF-16 units; it keeps only 100 formatted
+  stretches per message; a wrong chat name gives a readable error. All of it is in the two
+  specs, and it brought split-5 and telegram-4.
+- [ ] The owner has seen the message and says whether it looks right.
+
+- [ ] **split-5: At most 100 formatted stretches in a part** (S)
+  - Acceptance: rule 10 of SPEC-split.md: `split` takes the largest number of formatted
+    stretches and a function that counts them; no part holds more; whole blocks where they
+    fit, otherwise a cut between two runs. The properties hold with the second limit as well.
+    `regex` is imported directly, with the stubs of `types-regex`; the roundabout import is
+    gone.
+  - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
+  - Files: `src/taaada/split.py`, its two test files.
+- [ ] **telegram-4: Counting and saving formatted stretches** (S)
+  - Acceptance: `formatted_stretches(blocks)` is the number of tags `render` writes;
+    neighbouring runs with the same styles and link are written as one tag; a property ties
+    the two together (parse the rendered text, count the tags).
+  - Verify: `uv run --locked pytest -q tests/test_telegram.py tests/test_telegram_properties.py`
+  - Files: `src/taaada/telegram.py`, its two test files.
+  - Depends on: split-5.
 
 ## Phase 2: from a release to the channel, on the laptop
 

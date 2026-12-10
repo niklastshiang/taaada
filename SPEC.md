@@ -117,7 +117,12 @@ on the private test channel before a release, and each module spec lists those c
   into what Telegram can show. Version 1 is done when Stickler and saeksiboii both
   announce, Stickler first; `infra` does not announce. Every published release is announced:
   the owner counts +1 with every release, so there is nothing to filter.
-- `relay`: how the relay tells the bot's posts from the owner's; edits (the intent rules out
-  following deletions and says nothing about edits).
+- `relay`: edits (the intent rules out following deletions and says nothing about edits).
+  Settled on the test channel, 2026-12-10: the owner's own post arrives as `channel_post`, with
+  the channel as `sender_chat` and no person. After the bot had sent twelve messages to the
+  channel, `getUpdates` still held only the owner's post: **the bot is not told about its own
+  channel posts.** So release announcements never reach the relay, and it needs no filter for
+  them. (Checked with the default `allowed_updates`; the spec of `relay` checks it once more
+  with the settings it will use.)
 - `pictures`: alternative text, which Telegram does not have; a picture over Bluesky's limit.
 - `announce-blog`: how Taaada learns of a new post.

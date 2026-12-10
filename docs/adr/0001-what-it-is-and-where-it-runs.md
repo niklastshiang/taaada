@@ -110,6 +110,9 @@ whether the secret was empty and how long it was.
 - A new environment says `can_admins_bypass: true`. The owner is the admin and his push to a
   branch was refused all the same; the setting is switched off in every announcing repository
   anyway.
+- The bot and its own posts, on the private test channel: after the bot had sent twelve
+  messages, `getUpdates` held only the owner's own post. The bot is not told about its own
+  channel posts, so a post made with a leaked token would not be relayed to the networks.
 - Not tried: a tag pushed by someone without the right to push tags, and a caller owned by
   someone else. Neither exists for the owner's repositories.
 
