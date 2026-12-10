@@ -5,7 +5,7 @@ import argparse
 from collections.abc import Sequence
 
 from taaada import __version__
-from taaada.announce_release import prepare
+from taaada.announce_release import prepare, send
 
 DESCRIPTION = (
     "Taaada will relay posts from the owner's Telegram channel to Mastodon and Bluesky, "
@@ -24,6 +24,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prepare.add_arguments(prepare_parser)
     prepare_parser.set_defaults(handler=prepare.run)
+    send_parser = steps.add_parser(
+        "send", help="send the parts that prepare wrote to a Telegram channel"
+    )
+    send.add_arguments(send_parser)
+    send_parser.set_defaults(handler=send.run)
     return parser
 
 
