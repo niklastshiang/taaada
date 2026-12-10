@@ -15,7 +15,9 @@ def test_version_prints_the_name_and_the_version(capsys: pytest.CaptureFixture[s
     assert capsys.readouterr().out == f"taaada {taaada.__version__}\n"
 
 
-def test_help_says_what_taaada_will_be(capsys: pytest.CaptureFixture[str]) -> None:
+def test_help_says_what_taaada_will_be_and_what_it_can_do_so_far(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["--help"])
     assert exit_info.value.code == 0
@@ -23,7 +25,8 @@ def test_help_says_what_taaada_will_be(capsys: pytest.CaptureFixture[str]) -> No
     assert text.startswith("usage: taaada [-h] [--version]")
     assert (
         "Taaada will relay posts from the owner's Telegram channel to Mastodon and Bluesky, "
-        "and announce releases of his projects in that channel. Nothing of this exists yet."
+        "and announce releases of his projects in that channel. So far it can prepare and send "
+        "the announcement of a release; relaying does not exist yet."
     ) in text
     assert text.endswith(
         "-h, --help show this help message and exit --version show program's "

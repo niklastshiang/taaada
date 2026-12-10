@@ -151,10 +151,10 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ### Checkpoint: release 17 on the test channel, from the laptop
 
-- [ ] Before it: the description in `src/taaada/cli.py` still says "Nothing of this exists yet";
-  a subagent brings it in line with what exists (found in review, 2026-12-10).
+- [x] Before it: the description in `src/taaada/cli.py` still says "Nothing of this exists yet";
+  a subagent brings it in line with what exists (found in review, 2026-12-10). Done 2026-12-10.
 
-- [ ] `scripts/check.sh full` green, mutation score at least 95 %.
+- [x] `scripts/check.sh full` green, mutation score at least 95 % (96.5 %, 2026-12-10).
 - [ ] By hand, with the owner: `prepare` and `send` for release 17 of Stickler; the message on
   the test channel looks like the one in the spec.
 - [ ] The owner has seen it and says whether anything in the layout should change.

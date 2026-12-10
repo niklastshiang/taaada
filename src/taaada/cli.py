@@ -1,5 +1,5 @@
 """The command line of Taaada: `announce-release` prepares and sends the announcement of a release;
-without a command it only says what Taaada will be."""
+without a command it prints the description of Taaada."""
 
 import argparse
 from collections.abc import Sequence
@@ -9,7 +9,8 @@ from taaada.announce_release import prepare, send
 
 DESCRIPTION = (
     "Taaada will relay posts from the owner's Telegram channel to Mastodon and Bluesky, "
-    "and announce releases of his projects in that channel. Nothing of this exists yet."
+    "and announce releases of his projects in that channel. So far it can prepare and send "
+    "the announcement of a release; relaying does not exist yet."
 )
 
 
