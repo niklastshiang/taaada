@@ -61,7 +61,7 @@ uv run --locked pytest -q tests/test_split.py   # one module's tests
 **Project structure**
 
 ```text
-src/taaada/<module>.py     one file per module id (announce-release: announce_release.py)
+src/taaada/<module>.py     one file or package per module id (announce-release: the package `announce_release/`)
 src/taaada/cli.py          the command line; one subcommand per job
 tests/test_<module>.py     the module's tests; test_<module>_properties.py for hypothesis
 .github/workflows/         check.yml (CI) and the workflows other repositories call
