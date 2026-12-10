@@ -32,16 +32,43 @@ def escape_attribute(text: str) -> str:
     return escape(text).replace('"', "&quot;")
 
 
+def _written_link(run: Run) -> str | None:
+    """The address of the run if a link is written for it."""
+    if run.link is not None and run.link.lower().startswith(LINK_SCHEMES):
+        return run.link
+    return None
+
+
+def _as_written(run: Run) -> Run:
+    """The run with only the formatting `render` writes: code loses its other styles and its
+    link, and an address that gets no link is gone."""
+    if Style.CODE in run.styles:
+        return Run(run.text, frozenset({Style.CODE}))
+    return Run(run.text, run.styles, _written_link(run))
+
+
+def _merged(runs: Sequence[Run]) -> list[Run]:
+    """The runs as written, neighbours with the same styles and link made one; empty runs go."""
+    merged: list[Run] = []
+    for run in map(_as_written, runs):
+        if not run.text:
+            continue
+        if merged and merged[-1].styles == run.styles and merged[-1].link == run.link:
+            merged[-1] = Run(merged[-1].text + run.text, run.styles, run.link)
+        else:
+            merged.append(run)
+    return merged
+
+
 def _render_run(run: Run) -> str:
-    if not run.text:
-        return ""
+    """A merged run: `_merged` has already removed what is not written."""
     text = escape(run.text)
     if Style.CODE in run.styles:
         return f"<code>{text}</code>"
     for style, tag in reversed(STYLE_TAGS):
         if style in run.styles:
             text = f"<{tag}>{text}</{tag}>"
-    if run.link is not None and run.link.lower().startswith(LINK_SCHEMES):
+    if run.link is not None:
         text = f'<a href="{escape_attribute(run.link)}">{text}</a>'
     return text
 
@@ -59,6 +86,11 @@ def _trimmed(runs: Sequence[Run]) -> list[Run]:
     return kept
 
 
+def _written_runs(block: Block) -> list[Run]:
+    """The runs of a paragraph or quote as `render` writes them, one per tag group."""
+    return _merged(_trimmed(block.runs))
+
+
 def _render_block(block: Block) -> str:
     if block.kind == "preformatted":
         text = escape(block.text)
@@ -66,8 +98,33 @@ def _render_block(block: Block) -> str:
             language = escape_attribute(block.language)
             return f'<pre><code class="language-{language}">{text}</code></pre>'
         return f"<pre>{text}</pre>"
-    inner = "".join(_render_run(run) for run in _trimmed(block.runs))
+    inner = "".join(_render_run(run) for run in _written_runs(block))
     return f"<blockquote>{inner}</blockquote>" if block.kind == "quote" else inner
+
+
+def _stretches_of_run(run: Run) -> int:
+    """The tags written for a merged run: code is one; otherwise one per style and one for the
+    link."""
+    if Style.CODE in run.styles:
+        return 1
+    return len(run.styles) + (run.link is not None)
+
+
+def _stretches_of_block(block: Block) -> int:
+    if block.kind == "preformatted":
+        return 1
+    inner = sum(_stretches_of_run(run) for run in _written_runs(block))
+    return inner + (block.kind == "quote")
+
+
+def formatted_stretches(blocks: Sequence[Block]) -> int:
+    """The number of tags `render` writes for the blocks, which is the number of formatted
+    stretches Telegram counts against its limit of 100 per message.
+
+    Nested tags each count (a bold link is 2). `<pre>`, with or without a language, is 1: the
+    Bot API's `pre` entity carries the language, so `<pre><code class=...>` is one entity.
+    """
+    return sum(_stretches_of_block(block) for block in blocks if block.text.strip())
 
 
 def render(blocks: Sequence[Block]) -> str:

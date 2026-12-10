@@ -2,12 +2,13 @@
 
 import html
 import re
+from html.parser import HTMLParser
 
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from taaada.split import Block, Run, Style
-from taaada.telegram import render
+from taaada.telegram import formatted_stretches, render
 
 FAST = settings(max_examples=200, deadline=None, derandomize=True, database=None)
 
@@ -121,3 +122,31 @@ def test_unescaping_the_text_gives_back_the_blocks_text(blocks: list[Block]) -> 
 def test_the_rendered_text_never_starts_or_ends_with_white_space(blocks: list[Block]) -> None:
     rendered = render(blocks)
     assert rendered == rendered.strip()
+
+
+class _OpeningTags(HTMLParser):
+    """Counts the opening tags; `<pre><code class=...>` is one entity for Telegram, so it is one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.count = 0
+        self._stack: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if not (tag == "code" and self._stack and self._stack[-1] == "pre"):
+            self.count += 1
+        self._stack.append(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        self._stack.pop()
+
+
+@FAST
+@given(blocks=BLOCKS)
+def test_formatted_stretches_is_the_number_of_opening_tags_in_the_rendered_text(
+    blocks: list[Block],
+) -> None:
+    parser = _OpeningTags()
+    parser.feed(render(blocks))
+    parser.close()
+    assert formatted_stretches(blocks) == parser.count

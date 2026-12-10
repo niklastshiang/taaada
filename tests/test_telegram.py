@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from taaada.split import Block, Run, Style
-from taaada.telegram import TelegramClient, TelegramError, render
+from taaada.telegram import TelegramClient, TelegramError, formatted_stretches, render
 
 TOKEN = "123456:TEST-not-a-real-token"  # obviously fake; no test reaches the network
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -78,9 +78,9 @@ def test_render_puts_the_link_around_the_styles() -> None:
     assert render([paragraph(run)]) == '<a href="https://a.example/"><b><i>x</i></b></a>'
 
 
-def test_render_gives_each_adjacent_run_its_own_tags() -> None:
+def test_render_gives_adjacent_runs_with_the_same_styles_one_tag_and_plain_text_none() -> None:
     blocks = [paragraph(styled("a", Style.BOLD), styled("b", Style.BOLD), Run("c"))]
-    assert render(blocks) == "<b>a</b><b>b</b>c"
+    assert render(blocks) == "<b>ab</b>c"
 
 
 def test_render_drops_the_other_styles_and_the_link_of_a_code_run() -> None:
@@ -677,3 +677,97 @@ def test_an_error_after_retries_holds_no_token_and_no_chained_error() -> None:
     assert TOKEN not in everything_printed(caught.value, script.client)
     assert caught.value.__cause__ is None
     assert caught.value.__context__ is None
+
+
+# Neighbouring runs of one formatting are one tag, and the tags are counted
+
+
+def test_render_writes_neighbouring_runs_with_the_same_styles_as_one_tag() -> None:
+    bold = [styled(word, Style.BOLD) for word in ("Pro", "ject ", "one")]
+    assert render([paragraph(*bold)]) == "<b>Project one</b>"
+
+
+def test_render_writes_neighbouring_runs_with_the_same_link_as_one_link() -> None:
+    link = "https://a.example/"
+    runs = [styled("a", link=link), styled("b", link=link)]
+    assert render([paragraph(*runs)]) == f'<a href="{link}">ab</a>'
+
+
+def test_render_keeps_runs_with_another_link_apart() -> None:
+    runs = [styled("a", link="https://a.example/"), styled("b", link="https://b.example/")]
+    assert render([paragraph(*runs)]) == (
+        '<a href="https://a.example/">a</a><a href="https://b.example/">b</a>'
+    )
+
+
+def test_render_keeps_runs_with_other_styles_apart() -> None:
+    runs = [styled("a", Style.BOLD), styled("b", Style.BOLD, Style.ITALIC)]
+    assert render([paragraph(*runs)]) == "<b>a</b><b><i>b</i></b>"
+
+
+def test_render_writes_neighbouring_code_runs_as_one_code_tag() -> None:
+    runs = [styled("a", Style.CODE), styled("b", Style.CODE, Style.BOLD, link="https://x.y/")]
+    assert render([paragraph(*runs)]) == "<code>ab</code>"
+
+
+def test_render_writes_runs_whose_link_is_not_written_as_one_tag() -> None:
+    runs = [styled("a", Style.BOLD), styled("b", Style.BOLD, link="javascript:alert(1)")]
+    assert render([paragraph(*runs)]) == "<b>ab</b>"
+
+
+def test_render_joins_runs_across_an_empty_run() -> None:
+    runs = [styled("a", Style.BOLD), Run(""), styled("b", Style.BOLD)]
+    assert render([paragraph(*runs)]) == "<b>ab</b>"
+
+
+def test_render_does_not_join_formatted_runs_across_plain_text() -> None:
+    runs = [styled("a", Style.BOLD), Run(" "), styled("b", Style.BOLD)]
+    assert render([paragraph(*runs)]) == "<b>a</b> <b>b</b>"
+
+
+def test_formatted_stretches_of_plain_text_is_zero() -> None:
+    assert formatted_stretches([paragraph(Run("plain"))]) == 0
+
+
+def test_formatted_stretches_counts_each_style_of_a_run() -> None:
+    assert formatted_stretches([paragraph(styled("a", Style.BOLD, Style.ITALIC))]) == 2
+
+
+def test_formatted_stretches_counts_a_bold_link_as_two() -> None:
+    assert formatted_stretches([paragraph(styled("a", Style.BOLD, link="https://a.x/"))]) == 2
+
+
+def test_formatted_stretches_counts_a_link_that_is_not_written_as_none() -> None:
+    assert formatted_stretches([paragraph(styled("a", link="javascript:1"))]) == 0
+
+
+def test_formatted_stretches_counts_code_as_one_whatever_else_the_run_has() -> None:
+    run = styled("a", Style.CODE, Style.BOLD, link="https://a.x/")
+    assert formatted_stretches([paragraph(run)]) == 1
+
+
+def test_formatted_stretches_counts_a_heading_of_three_runs_as_one() -> None:
+    runs = [styled(word, Style.BOLD) for word in ("a", "b", "c")]
+    assert formatted_stretches([paragraph(*runs)]) == 1
+
+
+def test_formatted_stretches_counts_a_quote_as_one_and_its_formatting_too() -> None:
+    quote = Block("quote", (styled("a", Style.BOLD), Run(" b")))
+    assert formatted_stretches([quote]) == 2
+
+
+def test_formatted_stretches_counts_a_code_block_as_one_with_or_without_a_language() -> None:
+    plain = Block("preformatted", (styled("x", Style.BOLD),))
+    named = Block("preformatted", (Run("x"),), "python")
+    assert formatted_stretches([plain]) == 1
+    assert formatted_stretches([named]) == 1
+
+
+def test_formatted_stretches_adds_up_over_blocks_and_skips_blocks_render_skips() -> None:
+    blocks = [paragraph(styled("a", Style.BOLD)), paragraph(styled("  ", Style.BOLD))]
+    blocks.append(Block("quote", (styled("b", Style.ITALIC),)))
+    assert formatted_stretches(blocks) == 1 + 0 + 2
+
+
+def test_formatted_stretches_does_not_count_formatting_in_white_space_trimmed_off() -> None:
+    assert formatted_stretches([paragraph(styled(" ", Style.BOLD), Run("a"))]) == 0
