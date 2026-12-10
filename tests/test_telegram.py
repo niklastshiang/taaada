@@ -1,6 +1,8 @@
 """Tests for `telegram`: rendering blocks as Telegram's HTML style, and the client."""
 
+import inspect
 import json
+import time
 import traceback
 from collections.abc import Callable
 
@@ -228,8 +230,11 @@ def error_answer(status: int, code: int, description: str) -> httpx.Response:
     )
 
 
-def make_client(handler: Handler) -> TelegramClient:
-    return TelegramClient(httpx.Client(transport=httpx.MockTransport(handler)), TOKEN)
+def make_client(handler: Handler, sleeps: list[float] | None = None) -> TelegramClient:
+    """A client on a mock transport. It never sleeps: its waits go to `sleeps`, if given."""
+    waits = sleeps if sleeps is not None else []
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    return TelegramClient(http, TOKEN, sleep=waits.append)
 
 
 def record(answer: httpx.Response) -> tuple[TelegramClient, list[httpx.Request]]:
@@ -388,7 +393,7 @@ def raise_from(error: Callable[[httpx.Request], Exception]) -> Handler:
     return handler
 
 
-NETWORK_FAILURES = {
+NETWORK_FAILURES: dict[str, Callable[[httpx.Request], Exception]] = {
     "connect error": lambda r: httpx.ConnectError("no route", request=r),
     "connect error that names the address": lambda r: httpx.ConnectError(f"to {r.url}", request=r),
     "read timeout": lambda r: httpx.ReadTimeout(f"slow {r.url}", request=r),
@@ -440,3 +445,235 @@ def test_the_repr_of_the_client_does_not_show_the_token() -> None:
     client = make_client(lambda request: sent_message())
     assert TOKEN not in repr(client)
     assert repr(client) == "TelegramClient(...)"
+
+
+# Sending: trying again (rules 6 and 7)
+
+Answer = httpx.Response | Exception
+
+
+class Script:
+    """Gives one prepared answer (or raises one prepared error) per request, and counts them."""
+
+    def __init__(self, *steps: Answer) -> None:
+        self.steps = list(steps)
+        self.requests: list[httpx.Request] = []
+        self.sleeps: list[float] = []
+        self.client = make_client(self, self.sleeps)
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        assert len(self.requests) <= len(self.steps), "more requests than prepared answers"
+        step = self.steps[len(self.requests) - 1]
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+
+def too_many(retry_after: object, status: int = 429) -> httpx.Response:
+    return httpx.Response(
+        status,
+        json={
+            "ok": False,
+            "error_code": 429,
+            "description": "Too Many Requests",
+            "parameters": {"retry_after": retry_after},
+        },
+    )
+
+
+def server_error(status: int = 500) -> httpx.Response:
+    return error_answer(status, status, "Internal Server Error")
+
+
+def test_the_client_sleeps_with_time_sleep_unless_given_another() -> None:
+    assert inspect.signature(TelegramClient).parameters["sleep"].default is time.sleep
+
+
+def test_after_a_429_the_client_waits_the_retry_after_and_tries_again() -> None:
+    script = Script(too_many(3), sent_message(9))
+    assert script.client.send_message(1, "hi") == 9
+    assert script.sleeps == [3]
+    assert len(script.requests) == 2
+
+
+def test_the_repeated_request_is_the_same_request() -> None:
+    script = Script(too_many(1), sent_message())
+    script.client.send_message(-5, "hi", silent=True)
+    first, second = script.requests
+    assert first.url == second.url
+    assert first.content == second.content
+    assert first.extensions["timeout"] == second.extensions["timeout"]
+
+
+def test_an_answer_with_a_retry_after_is_waited_for_whatever_its_status() -> None:
+    script = Script(too_many(5, status=400), sent_message())
+    script.client.send_message(1, "hi")
+    assert script.sleeps == [5]
+
+
+def test_the_client_tries_again_at_most_3_times_after_a_retry_after() -> None:
+    script = Script(too_many(1), too_many(2), too_many(3), too_many(4))
+    with pytest.raises(TelegramError) as caught:
+        script.client.send_message(1, "hi")
+    assert script.sleeps == [1, 2, 3]
+    assert len(script.requests) == 4
+    assert caught.value.error_code == 429
+    assert caught.value.description == "Too Many Requests"
+
+
+def test_the_client_succeeds_on_the_third_repeat_after_a_retry_after() -> None:
+    script = Script(too_many(1), too_many(2), too_many(3), sent_message(5))
+    assert script.client.send_message(1, "hi") == 5
+    assert script.sleeps == [1, 2, 3]
+
+
+def test_a_retry_after_of_60_seconds_is_waited_for() -> None:
+    script = Script(too_many(60), sent_message())
+    script.client.send_message(1, "hi")
+    assert script.sleeps == [60]
+
+
+def test_a_retry_after_above_60_seconds_fails_at_once_without_waiting() -> None:
+    script = Script(too_many(61))
+    with pytest.raises(TelegramError) as caught:
+        script.client.send_message(1, "hi")
+    assert script.sleeps == []
+    assert len(script.requests) == 1
+    assert caught.value.error_code == 429
+
+
+def test_a_retry_after_of_0_is_waited_for_and_the_request_repeated() -> None:
+    script = Script(too_many(0), sent_message())
+    script.client.send_message(1, "hi")
+    assert script.sleeps == [0]
+
+
+@pytest.mark.parametrize("retry_after", ["5", 5.5, -1, True, None, [5]])
+def test_a_429_without_a_usable_retry_after_fails_at_once(retry_after: object) -> None:
+    script = Script(too_many(retry_after))
+    with pytest.raises(TelegramError) as caught:
+        script.client.send_message(1, "hi")
+    assert script.sleeps == []
+    assert len(script.requests) == 1
+    assert caught.value.error_code == 429
+
+
+def test_a_429_without_any_parameters_fails_at_once() -> None:
+    script = Script(error_answer(429, 429, "Too Many Requests"))
+    with pytest.raises(TelegramError):
+        script.client.send_message(1, "hi")
+    assert script.sleeps == []
+    assert len(script.requests) == 1
+
+
+def test_a_429_that_is_not_json_fails_at_once() -> None:
+    script = Script(httpx.Response(429, text="slow down"))
+    with pytest.raises(TelegramError) as caught:
+        script.client.send_message(1, "hi")
+    assert script.sleeps == []
+    assert caught.value.error_code == 429
+
+
+def test_after_a_server_error_the_client_tries_again_after_2_4_and_8_seconds() -> None:
+    script = Script(server_error(500), server_error(502), server_error(503), sent_message(3))
+    assert script.client.send_message(1, "hi") == 3
+    assert script.sleeps == [2, 4, 8]
+    assert len(script.requests) == 4
+
+
+def test_after_a_server_error_the_client_fails_when_the_third_repeat_fails_too() -> None:
+    script = Script(server_error(500), server_error(500), server_error(500), server_error(504))
+    with pytest.raises(TelegramError) as caught:
+        script.client.send_message(1, "hi")
+    assert script.sleeps == [2, 4, 8]
+    assert len(script.requests) == 4
+    assert caught.value.error_code == 504
+    assert caught.value.description == "Internal Server Error"
+
+
+def test_every_5xx_status_is_tried_again_and_a_4xx_is_not() -> None:
+    for status in (500, 501, 502, 503, 504, 599):
+        script = Script(server_error(status), sent_message())
+        script.client.send_message(1, "hi")
+        assert script.sleeps == [2]
+    script = Script(error_answer(499, 499, "odd"))
+    with pytest.raises(TelegramError):
+        script.client.send_message(1, "hi")
+    assert script.sleeps == []
+
+
+def test_a_server_error_that_is_not_json_is_tried_again_and_then_reports_its_status() -> None:
+    script = Script(*[httpx.Response(502, text="<html>bad gateway</html>")] * 4)
+    with pytest.raises(TelegramError) as caught:
+        script.client.send_message(1, "hi")
+    assert script.sleeps == [2, 4, 8]
+    assert caught.value.error_code == 502
+    assert "bad gateway" not in str(caught.value)
+
+
+def test_a_server_error_with_a_retry_after_waits_the_retry_after_not_the_backoff() -> None:
+    script = Script(too_many(7, status=503), sent_message())
+    script.client.send_message(1, "hi")
+    assert script.sleeps == [7]
+
+
+@pytest.mark.parametrize(
+    "failure", [NETWORK_FAILURES["connect error"], NETWORK_FAILURES["connect timeout"]]
+)
+def test_after_a_connect_failure_the_client_tries_again_after_2_4_and_8_seconds(
+    failure: Callable[[httpx.Request], Exception],
+) -> None:
+    request = httpx.Request("POST", "https://example.invalid/")
+    script = Script(failure(request), failure(request), failure(request), sent_message(2))
+    assert script.client.send_message(1, "hi") == 2
+    assert script.sleeps == [2, 4, 8]
+
+
+def test_the_client_fails_when_it_cannot_connect_after_the_third_repeat() -> None:
+    request = httpx.Request("POST", "https://example.invalid/")
+    script = Script(*[httpx.ConnectError("no route", request=request)] * 4)
+    with pytest.raises(TelegramError, match="could not reach Telegram: ConnectError"):
+        script.client.send_message(1, "hi")
+    assert script.sleeps == [2, 4, 8]
+    assert len(script.requests) == 4
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["read timeout", "write timeout", "protocol error", "plain error", "invalid url"],
+)
+def test_a_failure_after_the_request_may_have_been_sent_is_not_repeated(name: str) -> None:
+    request = httpx.Request("POST", "https://example.invalid/")
+    script = Script(NETWORK_FAILURES[name](request), sent_message())
+    with pytest.raises(TelegramError):
+        script.client.send_message(1, "hi")
+    assert script.sleeps == []
+    assert len(script.requests) == 1
+
+
+def test_the_retry_after_and_the_backoff_have_a_budget_each() -> None:
+    steps = [too_many(1), too_many(2), too_many(3)]
+    steps += [server_error(), server_error(), server_error(), sent_message(8)]
+    script = Script(*steps)
+    assert script.client.send_message(1, "hi") == 8
+    assert script.sleeps == [1, 2, 3, 2, 4, 8]
+
+
+def test_a_timeout_after_a_server_error_is_not_repeated() -> None:
+    request = httpx.Request("POST", "https://example.invalid/")
+    script = Script(server_error(), httpx.ReadTimeout("slow", request=request), sent_message())
+    with pytest.raises(TelegramError, match="ReadTimeout"):
+        script.client.send_message(1, "hi")
+    assert script.sleeps == [2]
+    assert len(script.requests) == 2
+
+
+def test_an_error_after_retries_holds_no_token_and_no_chained_error() -> None:
+    request = httpx.Request("POST", "https://example.invalid/")
+    script = Script(*[httpx.ConnectError(f"to {request.url}", request=request)] * 4)
+    with pytest.raises(TelegramError) as caught:
+        script.client.send_message(1, "hi")
+    assert TOKEN not in everything_printed(caught.value, script.client)
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
