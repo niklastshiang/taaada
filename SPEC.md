@@ -14,7 +14,7 @@ Approved by the owner on 2026-12-10 ("passt").
 | `split` | Split a text into parts under a network's limit, count graphemes, find links. Pure logic, no network. | – | [SPEC-split.md](SPEC-split.md), version 1, approved 2026-12-10 |
 | `telegram` | Calls to the Bot API: send a message, fetch updates, load a file. | – | [SPEC-telegram.md](SPEC-telegram.md), version 1, approved 2026-12-10 |
 | `announce-release` | A release becomes a message in the channel. Runs in GitHub Actions in the project's repository. | `split`, `telegram` | [SPEC-announce-release.md](SPEC-announce-release.md), version 1, approved 2026-12-10 |
-| `relay` | The owner's channel posts go to Mastodon and Bluesky as text, long ones as a thread. A service with long polling. | `split`, `telegram` | [draft](SPEC-relay.md), waiting for the owner |
+| `relay` | The owner's channel posts go to Mastodon and Bluesky as text, long ones as a thread. A service with long polling. | `split`, `telegram` | [approved](SPEC-relay.md) (owner, 2026-12-10) |
 | `rollout` | The wheel on a GitHub release, the role in `infra`, the systemd service with its limits. | `relay` | not written yet |
 | `pictures` | Relay the pictures of channel posts; settles alternative text and Bluesky's limit of 2,000,000 bytes. | `relay` | not written yet |
 | `announce-blog` | A new blog post on tshia.ng becomes a message in the channel. | `telegram` | not written yet |

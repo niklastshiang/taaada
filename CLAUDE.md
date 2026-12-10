@@ -6,7 +6,7 @@ Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 
 - Intent: docs/intent/0001-taaada.md (confirmed by the owner on 2026-12-10). Where the kickoff stands: docs/kickoff-notes.md.
 - Specification: SPEC.md is the index with the capability map and the build order; each module has its own `SPEC-<module>.md`, written and approved before its code (living documents; when a decision changes, update the spec first)
-- Plan and tasks: tasks/plan.md, tasks/todo.md (version 1). A task is named by its module and a number within it (`<module>-3`), a checkpoint by its module; there is no counter for the whole project.
+- Plan and tasks: tasks/plan.md, tasks/todo.md (version 1); tasks/todo-v2.md (version 2, `relay` and `rollout`). A task is named by its module and a number within it (`<module>-3`), a checkpoint by its module; there is no counter for the whole project.
 - Decisions: docs/adr/ (Day 1 decisions: ADR 0001 to 0006, 2026-12-10). 0001 what it is and where it runs, 0002 stack, 0003 versions, 0004 licence (MIT), 0005 repository (public), 0006 checks.
 - Working rules: the `house-rules` skill of the `kickoff` plugin; this file and the ADRs win over it.
 - Who codes (owner, 2026-12-10): Claude writes no code itself. It hands the coding to cheaper subagents and reviews what they return. Claude briefs, reviews and decides nothing the owner should decide.

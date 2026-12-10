@@ -1,4 +1,4 @@
-# Spec: `relay`, version 2 (draft, 2026-12-10, not yet approved by the owner)
+# Spec: `relay`, version 2 (approved by the owner, 2026-12-10)
 
 What the owner writes in his channel `@tshia_ng` appears on his Mastodon and Bluesky accounts,
 as text; a long post becomes a thread. The owner's decisions it rests on are in
@@ -64,8 +64,9 @@ state, and the loop.
    for a post with media) become `split`'s blocks. Entity offsets are in UTF-16 code units.
    Blank lines separate paragraphs; a `pre` entity is a preformatted block; `blockquote` and
    `expandable_blockquote` are quotes; `bold`, `italic`, `underline`, `strikethrough` and
-   `code` are styles; `text_link` is a link on its words, `url` a link on the address itself.
-   Every other entity (mentions, hashtags, `spoiler`, custom emoji and the rest) is plain text.
+   `code` are styles; `text_link` is a link on its words, `url` a link on the address itself;
+   `hashtag` is a tag on its words. Every other entity (mentions, `spoiler`, custom emoji and
+   the rest) is plain text; a spoiler is relayed readable (owner, 2026-12-10).
 2. **Measuring.** Each network has its own measure and limit:
    - Mastodon: characters (code points), with every `http://` or `https://` address counted as
      at least 23 and at most its own length, which is never more than Mastodon counts. The
@@ -80,7 +81,9 @@ state, and the loop.
 4. **Writing.** Mastodon gets plain text: styles dropped, `text (URL)` for a hidden link,
    `> ` before each line of a quote. Bluesky gets the same text without the written-out
    addresses, plus a link facet (`app.bsky.richtext.facet#link`, UTF-8 byte offsets, the full
-   URL) for every link. Neither gets a `language`; both networks guess it.
+   URL) for every link and a tag facet (`app.bsky.richtext.facet#tag`, the tag without `#`) for
+   every hashtag (owner, 2026-12-10); Mastodon makes its own hashtags. Neither gets a
+   `language`; both networks guess it.
 
 ## How parts are posted
 
@@ -177,21 +180,17 @@ By hand, before version 2 is done:
 - Pictures and other media: version 3 (`pictures`).
 - Following edits or deletions (owner, 2026-12-10, and the intent).
 - Link cards on Bluesky (`app.bsky.embed.external`); Mastodon makes its own.
-- Mentions and hashtags as such: they are relayed as text. See *Open*.
+- Mentions: they are relayed as text; a Telegram name means nothing on the other networks.
 - Replies to channel comments, reactions, polls.
 
 ## Open
 
+Settled (owner, 2026-12-10): hashtags get a tag facet on Bluesky; a spoiler is relayed as
+readable text; before the real accounts there is only the dry run on the test channel, then
+one real post.
+
 For the owner:
 
-1. **Hashtags on Bluesky.** Mastodon turns `#word` into a hashtag on its own; Bluesky needs a
-   tag facet. Recommendation: write the facet, so `#word` works on both.
-2. **A spoiler** (hidden text in Telegram) would be plain, readable text on both networks.
-   Recommendation: relay it as plain text and avoid spoilers in posts meant for everyone; the
-   alternative is to skip posts that contain one.
-3. **How to try it by hand before the real accounts:** test accounts on Mastodon and Bluesky,
-   or the dry run only and then the real accounts. Recommendation: the dry run on the test
-   channel, then one real post.
 4. **The accounts:** the Mastodon instance and handle, the Bluesky handle. They are settings for
    `rollout`, not part of the code.
 

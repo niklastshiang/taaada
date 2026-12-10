@@ -1,0 +1,69 @@
+# Tasks: Taaada version 2 (`relay`, then `rollout`)
+
+Spec: [SPEC-relay.md](../SPEC-relay.md), approved by the owner on 2026-12-10. Same rules as
+[todo.md](todo.md): tests first, `scripts/check.sh task` green before each commit, `full` green
+before a checkpoint, CI on `main` watched after every push. Sizes: S is one or two files, M
+three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay_*.py`.
+
+## Phase 1: from a channel post to the parts, offline
+
+- [ ] **split-6: A reserve in every part** (S)
+  - Acceptance: `split` takes a reserve for every part besides the one for the first; no part is
+    longer than the limit minus its reserves; with both zero nothing changes (all existing tests
+    pass unchanged). The properties of SPEC-split.md hold with the new reserve. SPEC-split.md
+    gets rule 11 first.
+  - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
+  - Files: `SPEC-split.md`, `src/taaada/split.py`, its two test files.
+- [ ] **relay-1: A channel post becomes blocks** (M)
+  - Acceptance: *How a post becomes parts*, 1, and *What is not relayed*, 12: every entity type
+    has a test; offsets in UTF-16 with emoji before an entity; text or caption; the result keeps
+    links (with their address) and tags (hashtags) as such. A post that is not relayed says why
+    (another chat, forward, no text, album follow-up). Telegram's JSON is data; nothing in it
+    raises on odd input (hypothesis over arbitrary entities and offsets).
+  - Verify: `uv run --locked pytest -q tests/test_relay_read.py tests/test_relay_read_properties.py`
+  - Files: `src/taaada/relay/__init__.py`, `read.py`, its two test files.
+  - Note: `split`'s `Run` has a link; a tag is new. Where a tag lives (a run attribute or a style)
+    is decided in this task, without changing what `split` does with links.
+- [ ] **relay-2: Mastodon's measure and text** (S)
+  - Acceptance: *Measuring* (Mastodon) and *Writing* (Mastodon): plain text, `text (URL)`,
+    `> ` for quotes, the number line; the measure never counts less than Mastodon (property).
+  - Verify: `uv run --locked pytest -q tests/test_relay_mastodon_text.py`
+  - Depends on: split-6, relay-1.
+- [ ] **relay-3: Bluesky's measure, text and facets** (M)
+  - Acceptance: *Measuring* (Bluesky) and *Writing* (Bluesky): link and tag facets with UTF-8
+    byte offsets that point at exactly their words, after emoji and umlauts (property); both
+    limits hold for every part (property).
+  - Verify: `uv run --locked pytest -q tests/test_relay_bluesky_text.py`
+  - Depends on: split-6, relay-1.
+
+### Checkpoint: parts
+
+- [ ] `scripts/check.sh full` green; a long post from the test channel (recorded JSON) gives
+  parts the owner has looked at.
+
+## Phase 2: posting, state and the loop
+
+- [ ] **relay-4: Trial, Bluesky with a record key the client chose** (S): only with the
+  owner's word, on his account; the post is deleted at once. Settles *Open*, 8.
+- [ ] **relay-5: Posting to Mastodon** (M): instance limit, `POST /api/v1/statuses`,
+  `Idempotency-Key`, thread replies, errors without tokens; against `httpx.MockTransport`.
+- [ ] **relay-6: Posting to Bluesky** (M): session, refresh, the PDS from the DID document,
+  `createRecord` with the record key, `root` and `parent`; against `httpx.MockTransport`.
+  Depends on: relay-4.
+- [ ] **relay-7: The state file** (S): atomic writes, resume after part 2 of 3 on each network.
+- [ ] **relay-8: The loop** (M): long polling with `allowed_updates: ["channel_post"]`, offsets
+  confirmed only when a post is done or given up, the networks independent, the retry schedule
+  and the reports on a clock the test controls.
+- [ ] **relay-9: The command** (S): `taaada relay` and `--dry-run`, configuration from the
+  environment, help text and the description in `cli.py`.
+
+### Checkpoint: the dry run
+
+- [ ] By hand, on the test channel with the test bot: `taaada relay --dry-run` for the posts
+  named in the spec's *Success criteria*; the owner looks at the parts.
+- [ ] A post by the bot itself does not reach the relay with its settings.
+
+## Phase 3: `rollout`
+
+- [ ] A spec for `rollout` (the wheel on a release, the role in `infra`, the service), approved
+  by the owner, before any of it is built; then its tasks here.
