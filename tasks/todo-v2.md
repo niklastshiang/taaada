@@ -15,7 +15,8 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
     gets rule 11 first.
   - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
   - Files: `SPEC-split.md`, `src/taaada/split.py`, its two test files.
-- [ ] **relay-1: A channel post becomes blocks** (M)
+- [x] **relay-1: A channel post becomes blocks** (M): done 2026-12-10; `read(update, channel)`
+  gives a `Post` or a `Skip` with its reason; mutation score 96.6 %.
   - Acceptance: *How a post becomes parts*, 1, and *What is not relayed*, 12: every entity type
     has a test; offsets in UTF-16 with emoji before an entity; text or caption; the result keeps
     links (with their address) and tags (hashtags) as such. A post that is not relayed says why
