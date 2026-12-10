@@ -142,6 +142,9 @@ API = "https://api.telegram.org"
 TIMEOUT = 30.0
 """Seconds every request may take, for each of connecting, writing, reading and the pool."""
 
+LONG_POLL_SLACK = 10.0
+"""Seconds a long poll's HTTP request may take beyond the seconds Telegram holds it."""
+
 BACKOFF = (2.0, 4.0, 8.0)
 """Seconds to wait before each repeat after a connect failure or a server error."""
 RETRY_AFTER_REPEATS = 3
@@ -216,7 +219,9 @@ class TelegramClient:
     def __repr__(self) -> str:
         return "TelegramClient(...)"
 
-    def _post(self, method: str, body: dict[str, object]) -> _Reply | _NoAnswer:
+    def _post(
+        self, method: str, body: dict[str, object], timeout: float = TIMEOUT
+    ) -> _Reply | _NoAnswer:
         """One request. No `httpx` error gets out: its message and its request carry the
         address, which holds the token. The failure is told by its type only, and what is
         raised is raised outside the `except`, so nothing is chained."""
@@ -224,7 +229,7 @@ class TelegramClient:
         reason: str
         repeatable = False
         try:
-            response = self._http.post(url, json=body, timeout=TIMEOUT)
+            response = self._http.post(url, json=body, timeout=timeout)
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             reason = type(error).__name__
             repeatable = True
@@ -245,14 +250,16 @@ class TelegramClient:
             said if text is None else f"{said}: {text}", error_code=error_code, description=text
         )
 
-    def _post_with_repeats(self, method: str, body: dict[str, object]) -> _Reply:
+    def _post_with_repeats(
+        self, method: str, body: dict[str, object], timeout: float = TIMEOUT
+    ) -> _Reply:
         """The answer to a request, repeated where that is safe: after the `retry_after`
         Telegram names (at most 3 times, none above 60 s), and after 2, 4 and 8 s when it could
         not connect or answered 5xx. A timeout after the request was sent is not repeated."""
         waited = 0
         backed_off = 0
         while True:
-            reply = self._post(method, body)
+            reply = self._post(method, body, timeout)
             if isinstance(reply, _NoAnswer):
                 if not reply.repeatable or backed_off == len(BACKOFF):
                     raise TelegramError(f"could not reach Telegram: {reply.reason}")
@@ -296,4 +303,26 @@ class TelegramClient:
         message_id = result.get("message_id") if isinstance(result, dict) else None
         if isinstance(message_id, int) and not isinstance(message_id, bool):
             return message_id
+        raise TelegramError(f"unexpected answer from Telegram (HTTP {reply.status})")
+
+    def get_updates(
+        self, offset: int, timeout: int, allowed_updates: Sequence[str]
+    ) -> list[dict[str, object]]:
+        """The updates from `offset` on, waiting up to `timeout` seconds for one (long polling).
+
+        `allowed_updates` is sent with every call, because Telegram keeps the last setting. The
+        request may take `LONG_POLL_SLACK` seconds longer than Telegram holds it. Raises
+        `TelegramError`, which holds no token."""
+        body: dict[str, object] = {
+            "offset": offset,
+            "timeout": timeout,
+            "allowed_updates": list(allowed_updates),
+        }
+        reply = self._post_with_repeats("getUpdates", body, timeout + LONG_POLL_SLACK)
+        data = reply.data
+        if reply.status >= 400 or (data is not None and data.get("ok") is False):
+            raise self._error(reply)
+        result = data.get("result") if data is not None and data.get("ok") is True else None
+        if isinstance(result, list) and all(isinstance(item, dict) for item in result):
+            return result
         raise TelegramError(f"unexpected answer from Telegram (HTTP {reply.status})")

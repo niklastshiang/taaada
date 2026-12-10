@@ -57,14 +57,20 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
 - [x] **relay-5: Posting to Mastodon** (M): done 2026-12-10, `MastodonClient`, one attempt per
   call; retries belong to the loop.: instance limit, `POST /api/v1/statuses`,
   `Idempotency-Key`, thread replies, errors without tokens; against `httpx.MockTransport`.
-- [ ] **relay-6: Posting to Bluesky** (M): session, refresh, the PDS from the DID document,
+- [x] **relay-6: Posting to Bluesky** (M): done 2026-12-10 (`BlueskyClient`, `record_key`; the
+  subagent again wrote the code first, which made the lesson a rule).
+  Was: session, refresh, the PDS from the DID document,
   `createRecord` with the record key, `root` and `parent`; against `httpx.MockTransport`.
   Depends on: relay-4.
 - [x] **relay-7: The state file** (S): done 2026-12-10, pure functions over a frozen `State`,
   atomic save. Noticed: the subagent wrote the code before the tests (against the house rule);
   together with relay-5 the mutation score fell from 96.7 % to 95.5 %, so the tests of both
   are strengthened next.: atomic writes, resume after part 2 of 3 on each network.
-- [ ] **relay-8: The loop** (M): long polling with `allowed_updates: ["channel_post"]`, offsets
+- [x] **relay-8: The loop** (M): done 2026-12-10, test-first with the red run reported. Open:
+  Telegram keeps an update 24 h and the loop gives up after 24 h, so a restart late in a long
+  outage may find the post gone from Telegram and drop it without a report; decide in rollout
+  whether to keep the post's blocks in the state.
+  Was: long polling with `allowed_updates: ["channel_post"]`, offsets
   confirmed only when a post is done or given up, the networks independent, the retry schedule
   and the reports on a clock the test controls.
 - [ ] **relay-9: The command** (S): `taaada relay` and `--dry-run`, configuration from the

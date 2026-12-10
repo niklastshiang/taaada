@@ -771,3 +771,40 @@ def test_formatted_stretches_adds_up_over_blocks_and_skips_blocks_render_skips()
 
 def test_formatted_stretches_does_not_count_formatting_in_white_space_trimmed_off() -> None:
     assert formatted_stretches([paragraph(styled(" ", Style.BOLD), Run("a"))]) == 0
+
+
+# Fetching updates (relay-8)
+
+
+def updates_answer(updates: object) -> httpx.Response:
+    return httpx.Response(200, json={"ok": True, "result": updates})
+
+
+def test_get_updates_posts_the_documented_body_and_returns_the_updates() -> None:
+    client, requests = record(updates_answer([{"update_id": 5}, {"update_id": 6}]))
+    result = client.get_updates(5, 50, ["channel_post"])
+    assert result == [{"update_id": 5}, {"update_id": 6}]
+    [request] = requests
+    assert str(request.url) == f"https://api.telegram.org/bot{TOKEN}/getUpdates"
+    assert body_of(request) == {"offset": 5, "timeout": 50, "allowed_updates": ["channel_post"]}
+
+
+def test_get_updates_waits_longer_for_the_answer_than_telegram_holds_the_poll() -> None:
+    client, requests = record(updates_answer([]))
+    client.get_updates(0, 50, ["channel_post"])
+    read = requests[0].extensions["timeout"]["read"]
+    assert read > 50
+
+
+def test_get_updates_fails_with_telegrams_error_and_no_token() -> None:
+    client, _ = record(error_answer(409, 409, "Conflict: a webhook is active"))
+    with pytest.raises(TelegramError, match="409") as caught:
+        client.get_updates(0, 50, ["channel_post"])
+    assert TOKEN not in str(caught.value)
+
+
+@pytest.mark.parametrize("result", [None, "x", {"a": 1}, [1], [{"update_id": 1}, "x"]])
+def test_get_updates_rejects_an_answer_that_is_not_a_list_of_objects(result: object) -> None:
+    client, _ = record(updates_answer(result))
+    with pytest.raises(TelegramError, match="unexpected answer"):
+        client.get_updates(0, 50, ["channel_post"])
