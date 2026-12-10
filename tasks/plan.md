@@ -4,7 +4,7 @@ Source specs: [SPEC.md](../SPEC.md), [SPEC-split.md](../SPEC-split.md),
 [SPEC-telegram.md](../SPEC-telegram.md), [SPEC-announce-release.md](../SPEC-announce-release.md),
 approved by the owner on 2026-12-10. The tasks are in [todo.md](todo.md).
 
-Status: proposed, 2026-12-10. Not approved yet; no task has started.
+Status: approved by the owner on 2026-12-10 ("ja"), with the scratch repository.
 
 ## Overview
 
@@ -46,8 +46,9 @@ trials, so they can be built while a trial waits for the owner.
 - **A scratch repository for the trials.** The trials and the workflow's tests need a second
   repository that calls Taaada's workflow, with an environment and a secret. Using Stickler for
   that would put trial runs and trial tags into a real project. The plan proposes a public
-  scratch repository, `niklastshiang/taaada-trial`, with a dummy secret; it never holds the real
-  token and is deleted or archived after version 1. Creating it needs the owner's yes.
+  scratch repository, `niklastshiang/taaada-trial`. For the trials it holds a dummy secret, and
+  from announce-release-8 on the bot's token for the test channel. It is deleted or archived
+  after version 1. The owner said yes on 2026-12-10.
 - **Recorded answers as test data.** What GitHub answers for release 17 of Stickler (the release
   and its rendered HTML) is saved once under `tests/data/` and is what the tests run against.
   Both are public.
@@ -69,7 +70,6 @@ trials, so they can be built while a trial waits for the owner.
 
 | When | What |
 |---|---|
-| Before announce-release-1 | Say yes or no to the scratch repository |
 | Before the hand check after telegram-3 | Create the private test channel; create the bot at @BotFather; make it an admin of the test channel with the right to post only; put its token into a file on the laptop that Claude never reads (the plan names the path with the owner) |
 | Before announce-release-8 | Put the token into the environment `announce` of the scratch repository (`gh secret set`, typed by the owner) |
 | Before announce-release-11 | Create the public channel and add the bot; say yes to a workflow file and an environment in Stickler, and set the secret there |
@@ -77,6 +77,5 @@ trials, so they can be built while a trial waits for the owner.
 
 ## Open questions
 
-- The scratch repository: yes, or trials in Stickler instead?
 - The channel's address (`taaada_ng` and `tshia_ng` looked free on 2026-12-10); needed only for
   announce-release-11.
