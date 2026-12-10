@@ -113,6 +113,12 @@ whether the secret was empty and how long it was.
 - The bot and its own posts, on the private test channel: after the bot had sent twelve
   messages, `getUpdates` held only the owner's own post. The bot is not told about its own
   channel posts, so a post made with a leaked token would not be relayed to the networks.
+- With the real workflow (announce-release-9, 2026-12-10): the scratch repository's caller,
+  pinned to Taaada's `e420899`, was started by hand on a branch named `v5`, like the tag of an
+  existing release, so that `prepare` succeeded and only the environment stood between the run
+  and the token. `send` was refused before any step ("Branch "v5" is not allowed to deploy to
+  announce due to environment protection rules."), and nothing was posted
+  ([48622353950](https://github.com/niklastshiang/taaada-trial/actions/runs/48622353950)).
 - Not tried: a tag pushed by someone without the right to push tags, and a caller owned by
   someone else. Neither exists for the owner's repositories.
 
