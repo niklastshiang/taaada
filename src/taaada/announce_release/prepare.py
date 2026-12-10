@@ -25,6 +25,8 @@ MAX_CHARACTERS = 4096
 """Telegram's limit for the text of a message, in code points after the tags are removed."""
 MAX_STRETCHES = 100
 """The most formatted stretches Telegram keeps in a message."""
+MAX_PARTS = 3
+"""An announcement is at most this many messages (owner, 2026-12-10)."""
 HEADER_STRETCHES = 2
 """The first line is bold and a link: two tags."""
 PRERELEASE = " (pre-release)"
@@ -120,6 +122,10 @@ def build_announcement(release: Release, project: str, html: str) -> list[str]:
     is returned; if one fails, nothing is returned.
     """
     block_parts = build_blocks(release, project, html)
+    if len(block_parts) > MAX_PARTS:
+        raise PartsError(
+            f"the notes would need {len(block_parts)} parts; at most {MAX_PARTS} are sent"
+        )
     parts = [render(blocks) for blocks in block_parts]
     for part in parts:
         check_part(part)
@@ -150,6 +156,8 @@ def parts_from_json(text: str) -> list[str]:
     parts = document["parts"]
     if not isinstance(parts, list) or not parts:
         raise PartsError('"parts" must be a list with at least one part')
+    if len(parts) > MAX_PARTS:
+        raise PartsError(f"the document has {len(parts)} parts; at most {MAX_PARTS} are sent")
     checked: list[str] = []
     for index, part in enumerate(parts, start=1):
         if not isinstance(part, str):

@@ -128,19 +128,36 @@ def test_notes_that_render_to_nothing_are_the_first_line_alone() -> None:
     ]
 
 
-def test_notes_of_10000_characters_give_three_or_more_parts_within_both_limits() -> None:
-    words = " ".join(f"word{n:04d}" for n in range(1500))
-    chunks = [words.split()[i : i + 100] for i in range(0, 1500, 100)]
-    html_text = "".join(f"<p>{' '.join(chunk)}</p>" for chunk in chunks)
+def paragraphs_of_words(count: int) -> tuple[str, list[str]]:
+    """`count` paragraphs of 400 words (3999 characters) each: every one needs a part of its
+    own. The HTML, and the words in order."""
+    words = [f"word{n:04d}" for n in range(400 * count)]
+    html_text = "".join(f"<p>{' '.join(words[i : i + 400])}</p>" for i in range(0, len(words), 400))
+    return html_text, words
+
+
+def test_notes_that_need_exactly_three_parts_pass_within_both_limits_and_lose_nothing() -> None:
+    html_text, words = paragraphs_of_words(3)
     parts = build_announcement(release(), "Proj", html_text)
-    assert len(parts) >= 3
+    assert len(parts) == 3
     for part in parts:
         assert 0 < len(visible(part)) <= 4096
     assert parts[0].startswith(f'<a href="{URL}"><b>Proj · One</b></a>\n\n')
     for part in parts[1:]:
         assert "Proj · One" not in part
     joined = " ".join(visible(part) for part in parts)
-    assert [w for w in joined.split() if w.startswith("word")] == words.split()
+    assert [w for w in joined.split() if w.startswith("word")] == words
+
+
+def test_notes_that_need_four_parts_are_an_error_that_says_how_many_and_the_limit() -> None:
+    html_text, _ = paragraphs_of_words(4)
+    with pytest.raises(PartsError) as error:
+        build_announcement(release(), "Proj", html_text)
+    assert str(error.value) == "the notes would need 4 parts; at most 3 are sent"
+
+
+def test_at_most_three_parts_is_the_rule() -> None:
+    assert prepare.MAX_PARTS == 3
 
 
 def test_one_long_paragraph_is_cut_and_the_first_line_stays_with_its_start() -> None:
@@ -276,6 +293,14 @@ def test_a_document_of_any_other_shape_is_refused(text: str) -> None:
         parts_from_json(text)
 
 
+def test_a_document_of_three_parts_is_read_and_one_of_four_is_refused() -> None:
+    three = json.dumps({"version": 1, "parts": ["a", "b", "c"]})
+    assert parts_from_json(three) == ["a", "b", "c"]
+    four = json.dumps({"version": 1, "parts": ["a", "b", "c", "d"]})
+    with pytest.raises(PartsError, match="4 parts; at most 3 are sent"):
+        parts_from_json(four)
+
+
 def test_a_part_that_is_too_long_is_refused_and_named() -> None:
     text = json.dumps({"version": 1, "parts": ["fine", "a" * 4097]})
     with pytest.raises(PartsError, match="part 2: .*4097 characters"):
@@ -354,6 +379,22 @@ def test_a_release_without_notes_asks_github_only_once(
     parts = json.loads(capsys.readouterr().out)["parts"]
     assert len(parts) == 1
     assert visible(parts[0]) == "Stickler · Release 17"
+
+
+def test_the_command_with_notes_for_four_parts_writes_nothing_and_exits_with_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    html_text, _ = paragraphs_of_words(4)
+    monkeypatch.setattr(prepare, "github_client", github(serving(RELEASE_17, html_text, [])))
+    target = tmp_path / "parts.json"
+    argv = [*COMMAND, "--tag", "v17", "--project", "Stickler"]
+    assert cli.main([*argv, "--output", str(target)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "taaada: error: the notes would need 4 parts; at most 3 are sent\n"
+    assert not target.exists()
+    assert cli.main(argv) == 1
+    assert capsys.readouterr().out == ""
 
 
 def test_the_command_checks_before_it_writes_anything(

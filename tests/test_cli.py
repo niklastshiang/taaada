@@ -122,3 +122,52 @@ def test_help_lists_the_command_and_its_step(capsys: pytest.CaptureFixture[str])
     out = " ".join(capsys.readouterr().out.split())
     assert out.startswith("usage: taaada announce-release [-h] step ...")
     assert "prepare" in out
+
+
+def help_of(argv: list[str], capsys: pytest.CaptureFixture[str]) -> str:
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main([*argv, "--help"])
+    assert exit_info.value.code == 0
+    return " ".join(capsys.readouterr().out.split())
+
+
+def test_the_top_help_lists_the_command_with_its_description(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    text = help_of([], capsys)
+    assert text.startswith("usage: taaada [-h] [--version] command ... Taaada will relay")
+    assert text.endswith(
+        "positional arguments: command announce-release announce a release of a project "
+        "options: -h, --help show this help message and exit --version show program's "
+        "version number and exit"
+    )
+
+
+def test_the_help_of_announce_release_lists_its_two_steps(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert help_of(["announce-release"], capsys) == (
+        "usage: taaada announce-release [-h] step ... positional arguments: step "
+        "prepare read a release from GitHub and write the parts of its announcement as JSON "
+        "send send the parts that prepare wrote to a Telegram channel "
+        "options: -h, --help show this help message and exit"
+    )
+
+
+def test_the_help_of_prepare_names_every_option(capsys: pytest.CaptureFixture[str]) -> None:
+    assert help_of(["announce-release", "prepare"], capsys) == (
+        "usage: taaada announce-release prepare [-h] --repository REPOSITORY --tag TAG "
+        "--project PROJECT [--output OUTPUT] options: -h, --help show this help message and "
+        "exit --repository REPOSITORY owner/name of the repository --tag TAG the tag of the "
+        "release --project PROJECT the project's name, for the first line --output OUTPUT "
+        "write the parts here (default: standard output)"
+    )
+
+
+def test_the_help_of_send_names_every_option(capsys: pytest.CaptureFixture[str]) -> None:
+    assert help_of(["announce-release", "send"], capsys) == (
+        "usage: taaada announce-release send [-h] --channel CHANNEL [--parts PARTS] "
+        "options: -h, --help show this help message and exit --channel CHANNEL the channel: "
+        "a negative integer id (--channel=-100...) or @name --parts PARTS the file `prepare` "
+        "wrote (default: standard input)"
+    )

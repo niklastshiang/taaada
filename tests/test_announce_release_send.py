@@ -444,3 +444,20 @@ def test_the_real_pause_sleeps_for_the_seconds_it_is_given(monkeypatch: pytest.M
     monkeypatch.setattr("time.sleep", slept.append)
     send.pause(1.5)
     assert slept == [1.5]
+
+
+def test_a_document_of_four_parts_sends_nothing_and_exits_with_1(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    def never(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("a request was made")
+
+    install(monkeypatch, never)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", TOKEN)
+    path = tmp_path / "parts.json"
+    path.write_text(json.dumps({"version": 1, "parts": ["a", "b", "c", "d"]}), encoding="utf-8")
+    code = cli.main(["announce-release", "send", "--channel=-100123", "--parts", str(path)])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert captured.err == "taaada: error: the document has 4 parts; at most 3 are sent\n"
