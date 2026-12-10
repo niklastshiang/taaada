@@ -50,8 +50,10 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
 
 ## Phase 2: posting, state and the loop
 
-- [ ] **relay-4: Trial, Bluesky with a record key the client chose** (S): only with the
-  owner's word, on his account; the post is deleted at once. Settles *Open*, 8.
+- [x] **relay-4: Trial, Bluesky with a record key the client chose** (S): done 2026-12-10, with
+  the owner's word, on his account, the post deleted at once. A chosen TID works; a repeat is a
+  500, so the relay looks the key up with `getRecord` before sending a part again (SPEC-relay.md,
+  rule 6 and *Open*, 8).
 - [ ] **relay-5: Posting to Mastodon** (M): instance limit, `POST /api/v1/statuses`,
   `Idempotency-Key`, thread replies, errors without tokens; against `httpx.MockTransport`.
 - [ ] **relay-6: Posting to Bluesky** (M): session, refresh, the PDS from the DID document,

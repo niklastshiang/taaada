@@ -102,9 +102,11 @@ state, and the loop.
    `createdAt` (the channel post's time) and the facets; from the second part on, `reply` with
    `root` (the first part) and `parent` (the part before), each as `uri` and `cid`. Each part
    gets its record key (`rkey`) from the relay, not from the server: a TID (the record key
-   type of a post) computed from the channel post's time and the part's number. A repeat then
-   finds the record already there instead of posting twice, and its `uri` and `cid` are read
-   back.
+   type of a post) computed from the channel post's time and the part's number. Before a part
+   is sent again after a failure, the relay asks for the record under that key
+   (`getRecord`): if it is there, its `uri` and `cid` are taken and nothing is posted; only if
+   it is not is it created. (Creating the same key twice is answered with a 500, not with a
+   clear conflict; tried on 2026-12-10, see *Open*, 8.)
 7. **Order.** Posts are relayed in the order of the channel. The two networks are independent:
    a post that fails on one is still relayed on the other.
 
@@ -205,9 +207,12 @@ To settle while building:
 6. How Bluesky counts graphemes (which Unicode version); the measure stays one grapheme below
    the limit if the `regex` module and the server can differ.
 7. The 429 answer of Mastodon is not documented; `X-RateLimit-Reset` is.
-8. Whether the server accepts a TID the client chose as `rkey` for a post, and what it answers
-   when the record exists: tried on a test account before the Bluesky writer is built. If it
-   does not, a repeat after a timeout on Bluesky is not sent again but reported.
+8. Settled by trial on the owner's account, 2026-12-10 (task relay-4; the test post was deleted
+   at once): the server accepts a TID the client chose as `rkey` and returns a `uri` ending in
+   it; a second `createRecord` with the same key is answered `500 InternalServerError`, not a
+   conflict; `getRecord` by the key returns the same `cid`; a key that is not a TID is `400
+   InvalidRequest`. The account's PDS is the one in the session's DID document (a host under
+   `bsky.network`), not `bsky.social`. Hence the `getRecord` before a repeat in rule 6.
 
 ## Sources
 
