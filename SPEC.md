@@ -108,8 +108,9 @@ on the private test channel before a release, and each module spec lists those c
 
 ## Open, per module
 
-- `announce-release`: the channel's address (`t.me/taaada` belongs to a user's account, read
-  on 2026-12-10, so it is not available).
+- `announce-release`: the channel's address. Settled (owner, 2026-12-10): `@tshia_ng`
+  (`t.me/taaada` belongs to a user's account, read on 2026-12-10). It is posted to by its own
+  bot, not the test bot; that bot's only right there is posting.
   Settled (owner, 2026-12-10): a message is in the language of its source and nothing is
   translated; the release notes are usually English, "das passt so". A message names the
   project and the release, links the release page and carries the whole release notes; notes
