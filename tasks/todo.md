@@ -1,0 +1,178 @@
+# Tasks: Taaada version 1
+
+Plan: [plan.md](plan.md). A task is named by its module and a number. Every task: tests first,
+`scripts/check.sh task` green before its commit, `scripts/check.sh full` green before the next
+checkpoint. Sizes: S is one or two files, M three to five.
+
+## Phase 0: trials on GitHub
+
+- [ ] **announce-release-1: Trial, a called workflow and the caller's environment** (S)
+  - Does: a trial workflow in Taaada (`on: workflow_call`, one job with `environment: announce`
+    that reports only whether a secret is set, never its value) and a caller in the scratch
+    repository with the environment `announce`, a dummy secret and a tag rule.
+  - Acceptance: it is known and written into SPEC-announce-release.md (open points 3 and 4) and
+    ADR 0001 (a) whose environment the called job uses, (b) that a run on a matching tag gets
+    the secret, (c) what happens to a run from a branch, (d) how the called workflow can learn
+    its own commit.
+  - Verify: the run logs of the scratch repository, linked in the spec.
+  - Files: `.github/workflows/trial.yml`, the scratch repository's workflow, the spec, ADR 0001.
+  - Depends on: the owner's yes to the scratch repository.
+- [ ] **announce-release-2: Trial, Python and Taaada in the job that holds the token** (S)
+  - Does: in the same trial workflow, a job without any third-party action gets Python 3.14 and
+    installs Taaada with its dependencies, each pinned by a hash or a commit SHA.
+  - Acceptance: one way works and is written into the spec (open point 2), with the Python
+    version the runner really gave; or the fallback of the plan is chosen, with the reason.
+  - Verify: the run log shows `taaada --version` from that job.
+  - Files: `.github/workflows/trial.yml`, the spec.
+  - Depends on: announce-release-1.
+
+### Checkpoint: trials
+
+- [ ] The four answers are in the spec; if one overturns the workflow's design, the owner has
+  decided how to go on.
+
+## Phase 1: `split` and `telegram`
+
+- [ ] **split-1: The model and its length** (S)
+  - Acceptance: `Style`, `Run`, `Block` as frozen dataclasses; `length(blocks, measure)` counts
+    text and separators, not formatting; `utf16_units("a") == 1`, `utf16_units("😀") == 2`.
+  - Verify: `uv run --locked pytest -q tests/test_split.py`
+  - Files: `src/taaada/split.py`, `tests/test_split.py`.
+- [ ] **split-2: Whole blocks into parts** (S)
+  - Acceptance: rules 1, 2, 6 and 7 of the spec: one part when it fits, parts filled in order,
+    a reserve for the header, an error for a limit below 1 or a reserve that leaves no room.
+  - Verify: the examples "exactly the limit", "one unit more" and "reserve" pass.
+  - Files: `src/taaada/split.py`, `tests/test_split.py`.
+  - Depends on: split-1.
+- [ ] **split-3: Cutting a block that is too long** (M)
+  - Acceptance: rules 3, 4 and 5: the order of preferred cuts, styles and links kept on both
+    sides, no grapheme cut, no empty part; the five properties of the spec hold under
+    hypothesis for a character measure and a UTF-16 measure.
+  - Verify: `uv run --locked pytest -q tests/test_split.py tests/test_split_properties.py`
+  - Files: `src/taaada/split.py`, `tests/test_split.py`, `tests/test_split_properties.py`.
+  - Depends on: split-2.
+- [ ] **telegram-1: Rendering blocks as Telegram's HTML** (S)
+  - Acceptance: rules 1 to 4 of the spec; the properties: every `<` belongs to an allowed tag,
+    tags are balanced and correctly nested, unescaping gives back the text.
+  - Verify: `uv run --locked pytest -q tests/test_telegram.py tests/test_telegram_properties.py`
+  - Files: `src/taaada/telegram.py`, its two test files.
+  - Depends on: split-1.
+- [ ] **telegram-2: Sending a message** (S)
+  - Acceptance: against `httpx.MockTransport` the request is exactly what the Bot API documents
+    (path, method, JSON body, 30 s timeout); the message id comes back; `ok: false` raises
+    `TelegramError` with code and description; the token is in no `str`, `repr` or traceback.
+  - Verify: `uv run --locked pytest -q tests/test_telegram.py`
+  - Files: `src/taaada/telegram.py`, `tests/test_telegram.py`.
+  - Depends on: telegram-1.
+- [ ] **telegram-3: Trying again** (S)
+  - Acceptance: rules 6 and 7: `retry_after` honoured, at most 3 times and 60 s; 2, 4, 8 s after
+    a network error or 5xx; no repeat after a timeout once the request was sent. The waits are
+    checked with a clock the test controls; no test sleeps.
+  - Verify: `uv run --locked pytest -q tests/test_telegram.py`
+  - Files: `src/taaada/telegram.py`, `tests/test_telegram.py`.
+  - Depends on: telegram-2.
+
+### Checkpoint: the first message
+
+- [ ] `scripts/check.sh full` green, mutation score at least 95 %.
+- [ ] By hand, with the owner, on the private test channel: a message with every style, a link,
+  a code block with a language and a quote looks right; 4096 emoji in one message (does
+  Telegram count UTF-16 units?); a message with several hundred formatted stretches; a wrong
+  chat name gives a readable error. What was found is written into the two specs.
+- [ ] The owner has seen the message.
+
+## Phase 2: from a release to the channel, on the laptop
+
+- [ ] **announce-release-3: GitHub's HTML to blocks, the text** (M)
+  - Acceptance: headings, bold, italic, strikethrough, inline code, links, paragraphs, bulleted,
+    numbered and task lists, nested lists: one test per row of the spec's table. The spec index
+    says "one file or package per module id".
+  - Verify: `uv run --locked pytest -q tests/test_announce_release_notes.py`
+  - Files: `src/taaada/announce_release/__init__.py`, `notes.py`, its test, `SPEC.md`.
+  - Depends on: split-1.
+- [ ] **announce-release-4: GitHub's HTML to blocks, the rest** (M)
+  - Acceptance: code blocks with a language, quotes, pictures, tables, rules, folded sections;
+    an unknown tag keeps its text; `<script>`, a `javascript:` link and Telegram's tags as text
+    come out as plain text; no input makes it raise (hypothesis over arbitrary HTML).
+  - Verify: the same test file and `tests/test_announce_release_notes_properties.py`
+  - Files: `notes.py`, its two test files.
+  - Depends on: announce-release-3.
+- [ ] **announce-release-5: Asking GitHub** (S)
+  - Acceptance: "get a release by tag" and "render Markdown" (mode `gfm`, the repository as
+    context) against `httpx.MockTransport`, as the REST documentation shows them; a missing
+    release and a refused request give readable errors without the token; the answers for
+    release 17 of Stickler are recorded under `tests/data/`.
+  - Verify: `uv run --locked pytest -q tests/test_announce_release_github.py`; by hand: notes of
+    200,000 characters are rendered or refused (spec, open point 5), and the answer is written
+    down.
+  - Files: `src/taaada/announce_release/github.py`, its test, `tests/data/`.
+- [ ] **announce-release-6: `prepare`** (M)
+  - Acceptance: the first line as specified (name or tag, pre-release, link); the notes below;
+    split with the header reserved; every part checked against the limit and rendered before
+    anything is written; the parts as JSON. The recorded release 17 gives exactly the message
+    of the spec, in one part; notes of 10,000 characters give three or more.
+  - Verify: `uv run --locked pytest -q tests/test_announce_release_prepare.py`;
+    `uv run --locked taaada announce-release prepare --repository niklastshiang/stickler --tag v17 --project Stickler`
+    prints the parts.
+  - Files: `prepare.py`, `src/taaada/cli.py`, their tests.
+  - Depends on: split-3, telegram-1, announce-release-4, announce-release-5.
+- [ ] **announce-release-7: `send`** (S)
+  - Acceptance: parts in order, the first loud and the rest silent, one second apart on a clock
+    the test controls; a failure at part 2 of 3 stops, exits non-zero and names part 2; the
+    token comes only from `TELEGRAM_BOT_TOKEN` and appears in nothing that is printed.
+  - Verify: `uv run --locked pytest -q tests/test_announce_release_send.py`
+  - Files: `send.py`, `src/taaada/cli.py`, their tests.
+  - Depends on: telegram-3, announce-release-6.
+
+### Checkpoint: release 17 on the test channel, from the laptop
+
+- [ ] `scripts/check.sh full` green, mutation score at least 95 %.
+- [ ] By hand, with the owner: `prepare` and `send` for release 17 of Stickler; the message on
+  the test channel looks like the one in the spec.
+- [ ] The owner has seen it and says whether anything in the layout should change.
+
+## Phase 3: the workflow, and the two projects
+
+- [ ] **announce-release-8: The workflow other repositories call** (M)
+  - Acceptance: `.github/workflows/announce-release.yml` with the jobs `prepare` (no secret) and
+    `send` (environment `announce`), built the way the trials showed; `contents: read` only; no
+    third-party action in `send`; the trial workflow is removed. Started by hand in the scratch
+    repository for a tag, it posts a release of that repository to the test channel.
+  - Verify: the run in the scratch repository is green and the message is in the test channel;
+    a test in the suite reads the workflow file and fails if `send` uses an action outside
+    `actions/` or anything not pinned by a full SHA.
+  - Files: the workflow, `tests/test_workflows.py`, `CONSTRAINTS.md` (the new rule).
+  - Depends on: the trials, announce-release-7, the owner's secret in the scratch repository.
+- [ ] **announce-release-9: The tests ADR 0001 asks for** (S)
+  - Acceptance, by hand: a run from a branch gets no token and posts nothing; posting is the
+    bot's only right and is enough; `getUpdates`, once, shows what the bot is told about its
+    own posts. Each answer is written into ADR 0001, and the last one into the spec index under
+    `relay`.
+  - Verify: the run logs, linked.
+  - Depends on: announce-release-8.
+- [ ] **announce-release-10: Release 1 of Taaada** (S)
+  - Acceptance: the steps of `house-rules`, *Release*: the lessons pass, the usage records, the
+    README's status and badges, version `1` in the code, the tag `1`; CI green on the tag,
+    including the step that compares tag and version, which has not run before.
+  - Verify: the release page; `gh run list`.
+  - Depends on: announce-release-9.
+- [ ] **announce-release-11: Stickler announces** (S)
+  - Acceptance: Stickler has the calling workflow, pinned to the commit of release 1, and the
+    environment `announce` with the tag rule for `v*`; started by hand for `v17` it posts to the
+    test channel; then its channel setting is the public channel.
+  - Verify: the next real release of Stickler appears in the public channel without the owner
+    doing anything.
+  - Files: in Stickler, `.github/workflows/announce.yml`.
+  - Depends on: announce-release-10; the owner's yes for Stickler, his public channel and his
+    secret there.
+- [ ] **announce-release-12: saeksiboii announces** (S)
+  - Acceptance: as for Stickler, with saeksiboii's tag form (`v3.0.0`).
+  - Verify: the next real release of saeksiboii appears in the public channel.
+  - Depends on: announce-release-11; the owner's yes for saeksiboii.
+
+### Checkpoint: version 1
+
+- [ ] A release of Stickler and one of saeksiboii appeared in the public channel on their own.
+- [ ] The README's status shows version 1 as done; the scratch repository is archived or
+  deleted, as the owner says.
+- [ ] The specs describe what exists; what was learned is in `docs/lessons.md`.
