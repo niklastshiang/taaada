@@ -92,7 +92,7 @@ Claude recommended B, with long polling (`getUpdates`) instead of a webhook on t
 ## Confirmed by trial
 
 Run on 2026-12-10 in the scratch repository `niklastshiang/taaada-trial`, which called a trial
-workflow on the branch `trial` of Taaada. Its environment `announce` allowed tags matching `v*`
+workflow on the branch `trial` of Taaada. The scratch repository `niklastshiang/taaada-trial` and the branch `trial` were deleted on 2026-12-10 (owner); the links to their runs no longer resolve, and the run ids stay as the record. Its environment `announce` allowed tags matching `v*`
 and held a dummy secret; Taaada's own repository had no environment. The workflow reported only
 whether the secret was empty and how long it was.
 

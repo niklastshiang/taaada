@@ -25,5 +25,7 @@ Releases are numbered 1, 2, 3 and so on, one more for every release, fixes inclu
 - `taaada announce-release send` posts that part to the private test channel
   (`TELEGRAM_BOT_TOKEN` and the channel id from the files in `~/.config/taaada/`, read by the
   shell, never printed).
-- The calling workflow, started by hand in the scratch repository `niklastshiang/taaada-trial`,
-  posts to the private test channel.
+- When `announce-release.yml` changed: the calling workflow, started by hand in a scratch
+  repository made for the purpose, posts to the private test channel. The first one,
+  `niklastshiang/taaada-trial`, was deleted on 2026-12-10 (owner); a tag needs the calling
+  workflow in its own commit.

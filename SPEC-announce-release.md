@@ -211,8 +211,8 @@ For the owner:
    calling repository, not part of the code.
 
 Settled by the trials of 2026-12-10 (tasks announce-release-1 and -2; the runs are linked in
-[ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md), *Confirmed by trial*, and the trial
-workflow is on the branch `trial`):
+[ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md), *Confirmed by trial*; the trial
+workflow was on the branch `trial`. The scratch repository `niklastshiang/taaada-trial` and the branch `trial` were deleted on 2026-12-10 (owner); the links to their runs no longer resolve, and the run ids stay as the record.):
 
 2. *How the `send` job gets Python and Taaada, pinned, without a third-party action.* The runner
    `ubuntu-26.04` has Python 3.14.4 on board. The job checks Taaada out at one commit

@@ -243,5 +243,5 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 - [ ] A release of Stickler and one of saeksiboii appeared in the public channel on their own.
 - [ ] The README's status shows version 1 as done; the scratch repository is archived or
-  deleted, as the owner says.
+  deleted, as the owner says: deleted, with the branch `trial`, on 2026-12-10 (owner).
 - [ ] The specs describe what exists; what was learned is in `docs/lessons.md`.
