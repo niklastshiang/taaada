@@ -36,17 +36,7 @@ EXPECTED_17 = (
     "Stickler is ready for FlatPark, a Flatpak remote that installs the official "
     "<code>.deb</code> and keeps it up to date "
     '(<a href="https://github.com/niklastshiang/stickler#-install-the-app">how to install</a>). '
-    "Nothing changes for an installed Stickler.\n\n"
-    "<b>Changed</b>\n\n"
-    '• <b>"Check for Updates…" in a Flatpak from a remote</b> says that your Software app or '
-    '<code>flatpak update</code> brings the new release, and offers "Close" only, instead of '
-    "naming a file to download. The <code>.flatpak</code> file from this page behaves as "
-    "before.\n\n"
-    "<b>Fixed</b>\n\n"
-    "• <b>The </b><code>.deb</code><b> unpacked somewhere else than </b><code>/usr</code> "
-    "finds its translations and icons.\n\n"
-    '<b>Full changelog:</b> <a href="https://github.com/niklastshiang/stickler/compare/'
-    'v16...v17">v16...v17</a>'
+    "Nothing changes for an installed Stickler."
 )
 
 
@@ -128,31 +118,84 @@ def test_notes_that_render_to_nothing_are_the_first_line_alone() -> None:
     ]
 
 
-def paragraphs_of_words(count: int) -> tuple[str, list[str]]:
-    """`count` paragraphs of 400 words (3999 characters) each: every one needs a part of its
-    own. The HTML, and the words in order."""
-    words = [f"word{n:04d}" for n in range(400 * count)]
-    html_text = "".join(f"<p>{' '.join(words[i : i + 400])}</p>" for i in range(0, len(words), 400))
-    return html_text, words
+FIRST_LINE = f'<a href="{URL}"><b>Proj · One</b></a>'
 
 
-def test_notes_that_need_exactly_three_parts_pass_within_both_limits_and_lose_nothing() -> None:
-    html_text, words = paragraphs_of_words(3)
-    parts = build_announcement(release(), "Proj", html_text)
+def only_the_first_paragraph(notes: str) -> str:
+    [part] = build_announcement(release(), "Proj", notes)
+    return part
+
+
+def test_only_the_first_paragraph_follows_the_first_line() -> None:
+    notes = "<p>first</p><p>second</p><ul><li>third</li></ul><blockquote>fourth</blockquote>"
+    assert only_the_first_paragraph(notes) == f"{FIRST_LINE}\n\nfirst"
+
+
+def test_release_17_notes_after_the_first_paragraph_do_not_appear() -> None:
+    [part] = build_announcement(release_17(), "Stickler", NOTES_17)
+    for later in ("Changed", "Fixed", "Full changelog", "Close"):
+        assert later not in part
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        "<h2>Heading</h2>",
+        "<p><strong>Heading</strong></p>",
+        "<ul><li>one</li><li>two</li></ul>",
+        "<ol><li>one</li></ol>",
+        '<ul><li><input type="checkbox"> task</li></ul>',
+        "<blockquote><p>quoted</p></blockquote>",
+        "<pre>code</pre>",
+        "<hr>",
+        "<p><img></p>",
+        "<h2>A</h2><ul><li>x</li></ul><hr><pre>c</pre>",
+    ],
+)
+def test_the_first_real_paragraph_after_a_heading_a_list_or_the_like_is_taken(
+    start: str,
+) -> None:
+    notes = f"{start}<p>the real one</p><p>another</p>"
+    assert only_the_first_paragraph(notes) == f"{FIRST_LINE}\n\nthe real one"
+
+
+def test_a_first_paragraph_keeps_its_formatting_and_links() -> None:
+    notes = '<p>a <strong>b</strong> <a href="https://e.example/">c</a></p><p>x</p>'
+    assert only_the_first_paragraph(notes) == (
+        f'{FIRST_LINE}\n\na <b>b</b> <a href="https://e.example/">c</a>'
+    )
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        "<h2>Only</h2><ul><li>a</li></ul>",
+        "<ul><li>a</li></ul><blockquote>q</blockquote><pre>c</pre><hr>",
+        "<p><strong>All bold</strong></p>",
+    ],
+)
+def test_notes_without_a_paragraph_are_the_first_line_alone(notes: str) -> None:
+    assert only_the_first_paragraph(notes) == FIRST_LINE
+
+
+def test_a_first_paragraph_of_10000_characters_gives_three_parts_within_the_limit() -> None:
+    words = [f"word{n:04d}" for n in range(1115)]
+    text = " ".join(words)
+    assert 10_000 <= len(text) < 10_200
+    parts = build_announcement(release(), "Proj", f"<p>{text}</p><p>second</p>")
     assert len(parts) == 3
     for part in parts:
         assert 0 < len(visible(part)) <= 4096
-    assert parts[0].startswith(f'<a href="{URL}"><b>Proj · One</b></a>\n\n')
-    for part in parts[1:]:
-        assert "Proj · One" not in part
+    assert parts[0].startswith(f"{FIRST_LINE}\n\n")
     joined = " ".join(visible(part) for part in parts)
     assert [w for w in joined.split() if w.startswith("word")] == words
+    assert "second" not in joined
 
 
-def test_notes_that_need_four_parts_are_an_error_that_says_how_many_and_the_limit() -> None:
-    html_text, _ = paragraphs_of_words(4)
+def test_a_first_paragraph_that_needs_four_parts_is_an_error_that_says_how_many() -> None:
+    text = " ".join(f"word{n:05d}" for n in range(1500))
     with pytest.raises(PartsError) as error:
-        build_announcement(release(), "Proj", html_text)
+        build_announcement(release(), "Proj", f"<p>{text}</p>")
     assert str(error.value) == "the notes would need 4 parts; at most 3 are sent"
 
 
@@ -177,9 +220,11 @@ def test_the_first_line_is_not_left_alone_when_the_first_block_fits_a_part_only_
     assert len(visible(parts[0])) <= 4096
 
 
-def test_more_than_100_links_in_one_list_are_split_so_that_no_part_holds_more_than_100() -> None:
-    items = "".join(f'<li><a href="https://e.example/{n}">l{n}</a></li>' for n in range(250))
-    parts = build_announcement(release(), "Proj", f"<ul>{items}</ul>")
+def test_more_than_100_links_in_one_paragraph_are_split_so_that_no_part_holds_more_than_100() -> (
+    None
+):
+    links = " ".join(f'<a href="https://e.example/{n}">l{n}</a>' for n in range(250))
+    parts = build_announcement(release(), "Proj", f"<p>{links}</p>")
     assert len(parts) >= 3
     for part in parts:
         assert part.count("<a ") <= 100
@@ -187,11 +232,10 @@ def test_more_than_100_links_in_one_list_are_split_so_that_no_part_holds_more_th
     assert "l0<" in parts[0] and "l249<" in parts[-1]
 
 
-def test_more_than_100_links_in_separate_paragraphs_are_split_the_same_way() -> None:
+def test_links_in_the_paragraphs_after_the_first_do_not_appear() -> None:
     paragraphs = "".join(f'<p><a href="https://e.example/{n}">l{n}</a></p>' for n in range(150))
-    parts = build_announcement(release(), "Proj", paragraphs)
-    assert len(parts) == 2
-    assert all(part.count("<a ") <= 100 for part in parts)
+    [part] = build_announcement(release(), "Proj", paragraphs)
+    assert part.count("<a ") == 2
 
 
 def test_a_part_with_exactly_100_stretches_is_accepted() -> None:
@@ -384,7 +428,7 @@ def test_a_release_without_notes_asks_github_only_once(
 def test_the_command_with_notes_for_four_parts_writes_nothing_and_exits_with_1(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    html_text, _ = paragraphs_of_words(4)
+    html_text = "<p>" + " ".join(f"word{n:05d}" for n in range(1500)) + "</p>"
     monkeypatch.setattr(prepare, "github_client", github(serving(RELEASE_17, html_text, [])))
     target = tmp_path / "parts.json"
     argv = [*COMMAND, "--tag", "v17", "--project", "Stickler"]

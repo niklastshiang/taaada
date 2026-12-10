@@ -20,17 +20,10 @@ Stickler · Release 17                      ← bold, a link to the release page
 
 Stickler is ready for FlatPark, a Flatpak remote that installs the official .deb and
 keeps it up to date (how to install). Nothing changes for an installed Stickler.
-
-Changed                                    ← bold
-
-• "Check for Updates…" in a Flatpak from a remote says that …
-
-Fixed
-
-• The .deb unpacked somewhere else than /usr finds its translations and icons.
-
-Full changelog: v16...v17                  ← "Full changelog:" bold, the rest a link
 ```
+
+The rest of the notes ("Changed", "Fixed", the changelog link) stays on the release page,
+which the first line links (owner, 2026-12-10).
 
 1. The first line is the project's name, a middle dot and the release's name, in bold, linking
    to the release page. If the release has no name, its tag stands in. A pre-release adds
@@ -38,17 +31,23 @@ Full changelog: v16...v17                  ← "Full changelog:" bold, the rest 
    the one thing the release is about, and say it again in the first paragraph of the notes
    (owner, 2026-12-10). So the first line already carries the catcher in bold; Taaada takes the
    name as it is and does not look for a catcher or set the first paragraph apart.
-2. Below it come the whole release notes, in the language they were written in. Nothing is
-   translated, shortened or added.
+2. Below it comes the first paragraph of the release notes, and nothing else (owner,
+   2026-12-10: "nur die Überschrift, den Catch und den ersten Absatz"). The first paragraph is
+   the first block of the notes that is a paragraph and not a heading (a heading is a paragraph
+   whose text is all bold). It is taken as it is, in its language, with its formatting and links;
+   nothing is translated, shortened or added. Superseded: until 2026-12-10 the whole notes were
+   posted.
 3. A release is meant to be one message (owner, 2026-12-10: "das Ziel sollte eine sein, nur
    im Notfall mehr"). On that day all 23 releases of Stickler, saeksiboii and `infra` fitted
    one; the longest notes had 2,811 characters. Notes that do not fit one message become two
    or three, in order. Only the first one notifies with sound; the others are silent, so a
-   release is one ping. Parts are not numbered. Notes that would need more than three messages
-   are not announced: `prepare` fails, nothing reaches the channel, and the owner shortens the
-   notes. The projects carry the matching rule for writing notes: at most 3,500 characters of
-   Markdown.
-4. A release without notes is announced with the first line alone.
+   release is one ping. Parts are not numbered. A first paragraph that would need more than
+   three messages is not announced: `prepare` fails, nothing reaches the channel, and the owner
+   shortens it. With the first paragraph alone this is a safety net, not a rule for writing;
+   the projects' former rule of at most 3,500 characters of notes is dropped (owner,
+   2026-12-10).
+4. A release without notes, or whose notes have no paragraph, is announced with the first line
+   alone.
 5. No link preview is shown (owner, 2026-12-10).
 
 ## How the notes become a Telegram message
@@ -168,8 +167,11 @@ Automatic:
 - Release 17 of Stickler, as GitHub renders it today (a recorded answer), gives exactly the
   message shown above, in one part.
 - Each row of the table above has a test from HTML to blocks.
-- Notes of 10,000 characters give three or more parts, each within the limit, with nothing lost
-  (the properties of `split`, through the whole path).
+- Only the first paragraph follows the first line: notes that start with a heading, a list or a
+  picture give the first real paragraph after them; notes without a paragraph give the first
+  line alone; nothing after the first paragraph appears (2026-12-10).
+- A first paragraph of 10,000 characters gives three parts, each within the limit, with nothing
+  lost (the properties of `split`, through the whole path).
 - Notes that contain `<script>`, a `javascript:` link and Telegram's own tags as text come out
   as plain text.
 - A release without notes, one without a name, and a pre-release each give the first line as

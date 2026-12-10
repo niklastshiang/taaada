@@ -8,6 +8,7 @@ trusts nothing.
 import argparse
 import json
 import os
+import re
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
@@ -16,7 +17,14 @@ from typing import TextIO
 import httpx
 
 from taaada.announce_release.github import GitHubClient, GitHubError, Release
-from taaada.announce_release.notes import blocks_from_html
+from taaada.announce_release.notes import (
+    BOX_CHECKED,
+    BOX_EMPTY,
+    BULLET,
+    PICTURE,
+    RULE,
+    blocks_from_html,
+)
 from taaada.split import SEPARATOR, Block, Run, Style, split
 from taaada.telegram import formatted_stretches, render
 
@@ -33,6 +41,12 @@ PRERELEASE = " (pre-release)"
 MIDDLE_DOT = " · "
 
 
+LIST_ITEM = re.compile(
+    rf"(?:{re.escape(BULLET)}|{re.escape(BOX_EMPTY)}|{re.escape(BOX_CHECKED)}|\d+\. )"
+)
+"""How a list, which notes.py makes one paragraph with a line per item, begins."""
+
+
 class PartsError(Exception):
     """The announcement cannot be made, or a file of parts cannot be trusted."""
 
@@ -47,8 +61,25 @@ def header_block(release: Release, project: str) -> Block:
     return Block("paragraph", (Run(text, frozenset({Style.BOLD}), release.url),))
 
 
+def is_first_paragraph_material(block: Block) -> bool:
+    """Whether the block is a paragraph in the sense of the spec: not a quote or a code block,
+    not a heading (bold throughout), not a list (it begins with an item's marker), not a rule
+    and not a picture without a description."""
+    if block.kind != "paragraph" or not block.runs:
+        return False
+    if all(Style.BOLD in run.styles for run in block.runs):
+        return False
+    return not (LIST_ITEM.match(block.text) or block.text in (RULE, PICTURE))
+
+
+def first_paragraph(blocks: list[Block]) -> list[Block]:
+    """The first paragraph of the notes (the empty list if there is none)."""
+    return [block for block in blocks if is_first_paragraph_material(block)][:1]
+
+
 def build_blocks(release: Release, project: str, html: str) -> list[list[Block]]:
-    """The announcement as the blocks of its parts, each within Telegram's two limits.
+    """The first line and the notes' first paragraph as the blocks of the parts, each within
+    Telegram's two limits.
 
     The first line is not handed to `split` as a block of its own: a block that does not fit
     after it would start the second part and leave the line alone. It is `reserve`d instead, so
@@ -62,7 +93,7 @@ def build_blocks(release: Release, project: str, html: str) -> list[list[Block]]
     reserve = len(header.text) + len(SEPARATOR)
     try:
         parts = split(
-            blocks_from_html(html),
+            first_paragraph(blocks_from_html(html)),
             MAX_CHARACTERS,
             len,
             reserve,

@@ -15,8 +15,10 @@ Releases are numbered 1, 2, 3 and so on, one more for every release, fixes inclu
 6. `scripts/check.sh full`.
 7. README: the latest release's catcher near the top, linked to its page; the status is true.
 8. Release commit, then the tag, which equals the version (CI fails when it does not).
-9. The release: title `Release <n>: <catcher>`, notes of at most 3,500 characters of Markdown
-   that open with the catcher, with the AI figures filled in.
+9. The release: Claude proposes the catcher (telling, and amusing where it fits) and the first
+   paragraph to the owner, and they settle both together; the title is `Release <n>: <catcher>`,
+   the notes open with that paragraph, and Claude writes the rest, with the AI figures filled in.
+   Only the title and the first paragraph reach the channel.
 10. CI is green on the tag.
 
 ## Try by hand before the tag
