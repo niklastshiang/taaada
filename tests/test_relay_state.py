@@ -1,0 +1,266 @@
+"""Tests for `state`: the file, the atomic save, resuming, and the order of the offset."""
+
+import json
+import os
+import stat
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from taaada.relay import state as state_module
+from taaada.relay.state import (
+    Post,
+    PostedPart,
+    Progress,
+    State,
+    StateError,
+    add_post,
+    advance,
+    confirmable,
+    from_json,
+    load,
+    mark,
+    record_failure,
+    record_part,
+    record_report,
+    save,
+    to_json,
+)
+
+
+def full_state() -> State:
+    s = add_post(State(offset=7), 100, 7)
+    s = record_part(s, 100, "mastodon", PostedPart("111"))
+    s = record_part(s, 100, "bluesky", PostedPart("at://x/1", "cid1"))
+    s = record_failure(s, 100, "bluesky", 1000)
+    s = record_report(s, 100, "bluesky", "failed")
+    s = mark(s, 100, "mastodon", "done")
+    return add_post(s, 101, 8)
+
+
+def test_fresh_state_when_file_missing(tmp_path: Path) -> None:
+    assert load(tmp_path / "state.json") == State(0, {})
+
+
+def test_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    s = full_state()
+    save(path, s)
+    assert load(path) == s
+    assert from_json(to_json(s)) == s
+
+
+def test_json_shape() -> None:
+    s = add_post(State(offset=3), 100, 3)
+    s = record_part(s, 100, "bluesky", PostedPart("at://x/1", "c"))
+    assert json.loads(to_json(s)) == {
+        "version": 1,
+        "offset": 3,
+        "posts": {
+            "100": {
+                "update_id": 3,
+                "mastodon": {
+                    "status": "pending",
+                    "parts": [],
+                    "first_failure": None,
+                    "last_report": None,
+                },
+                "bluesky": {
+                    "status": "pending",
+                    "parts": [{"ref": "at://x/1", "cid": "c"}],
+                    "first_failure": None,
+                    "last_report": None,
+                },
+            }
+        },
+    }
+
+
+def test_save_mode_and_no_temp_left(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    save(path, State())
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_crash_between_write_and_replace_keeps_old_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.json"
+    old = full_state()
+    save(path, old)
+
+    def crash(*_: object) -> None:
+        raise OSError("power cut")
+
+    monkeypatch.setattr(os, "replace", crash)
+    with pytest.raises(OSError, match="power cut"):
+        save(path, State(offset=99))
+    monkeypatch.undo()
+    assert load(path) == old
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_save_over_stale_temp_file(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    (tmp_path / "state.json.tmp").write_text("x" * 10_000)
+    save(path, State(offset=1))
+    assert load(path) == State(offset=1)
+
+
+def test_resume_after_part_two_of_three(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    s = add_post(State(), 5, 40)
+    s = record_part(s, 5, "mastodon", PostedPart("a"))
+    s = record_part(s, 5, "mastodon", PostedPart("b"))
+    save(path, s)
+    resumed = load(path)
+    progress = resumed.posts[5].mastodon
+    assert [p.ref for p in progress.parts] == ["a", "b"]
+    assert progress.status == "pending"
+    assert resumed.posts[5].bluesky == Progress()
+    assert not resumed.posts[5].finished
+
+
+def test_finished_needs_both_networks() -> None:
+    s = add_post(State(), 1, 1)
+    assert not s.posts[1].finished
+    s = mark(s, 1, "mastodon", "done")
+    assert not s.posts[1].finished
+    s = mark(s, 1, "bluesky", "given_up")
+    assert s.posts[1].finished
+    s = mark(s, 1, "mastodon", "pending")
+    assert not s.posts[1].finished
+
+
+def test_add_post_keeps_existing() -> None:
+    s = record_part(add_post(State(), 1, 1), 1, "mastodon", PostedPart("a"))
+    assert add_post(s, 1, 9) == s
+
+
+def test_first_failure_is_kept() -> None:
+    s = add_post(State(), 1, 1)
+    s = record_failure(s, 1, "mastodon", 10)
+    s = record_failure(s, 1, "mastodon", 20)
+    assert s.posts[1].mastodon.first_failure == 10
+    assert s.posts[1].bluesky.first_failure is None
+
+
+def test_operations_leave_the_old_state_alone() -> None:
+    s = add_post(State(), 1, 1)
+    mark(s, 1, "mastodon", "done")
+    assert s.posts[1].mastodon.status == "pending"
+
+
+def finish(s: State, message_id: int) -> State:
+    return mark(mark(s, message_id, "mastodon", "done"), message_id, "bluesky", "given_up")
+
+
+def test_offset_moves_only_in_order() -> None:
+    s = add_post(add_post(add_post(State(), 10, 4), 11, 5), 12, 6)
+    s = finish(s, 11)
+    assert confirmable(s) == ()
+    assert advance(s) == s
+    s = finish(s, 10)
+    assert confirmable(s) == (4, 5)
+    s = advance(s)
+    assert s.offset == 6
+    assert list(s.posts) == [12]
+    s = advance(finish(s, 12))
+    assert s.offset == 7
+    assert s.posts == {}
+
+
+def test_order_is_by_update_id_not_message_id() -> None:
+    s = add_post(add_post(State(), 20, 9), 10, 8)
+    s = finish(s, 20)
+    assert confirmable(s) == ()
+    assert advance(finish(s, 10)).offset == 10
+
+
+def test_advance_never_lowers_offset() -> None:
+    s = finish(add_post(State(offset=50), 1, 3), 1)
+    assert advance(s).offset == 50
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "not json",
+        "[]",
+        "{}",
+        '{"version": 2, "offset": 0, "posts": {}}',
+        '{"version": true, "offset": 0, "posts": {}}',
+        '{"version": 1, "offset": "0", "posts": {}}',
+        '{"version": 1, "offset": true, "posts": {}}',
+        '{"version": 1, "offset": 0}',
+        '{"version": 1, "offset": 0, "posts": []}',
+        '{"version": 1, "offset": 0, "posts": {"x": {}}}',
+    ],
+)
+def test_corrupt_text_is_an_error(text: str) -> None:
+    with pytest.raises(StateError):
+        from_json(text)
+
+
+def valid() -> Any:
+    return json.loads(to_json(full_state()))
+
+
+def corrupt_cases() -> list[Any]:
+    mutations: list[Callable[[Any], object]] = [
+        lambda d: d["posts"]["100"].pop("update_id"),
+        lambda d: d["posts"]["100"].update(update_id="1"),
+        lambda d: d["posts"]["100"]["mastodon"].update(status="finished"),
+        lambda d: d["posts"]["100"]["mastodon"].update(status=1),
+        lambda d: d["posts"]["100"]["mastodon"].update(parts={}),
+        lambda d: d["posts"]["100"]["mastodon"].update(parts=[{"ref": 1, "cid": None}]),
+        lambda d: d["posts"]["100"]["mastodon"].update(parts=[{"ref": "a"}]),
+        lambda d: d["posts"]["100"]["mastodon"].update(parts=[{"ref": "a", "cid": 3}]),
+        lambda d: d["posts"]["100"]["bluesky"].update(first_failure="now"),
+        lambda d: d["posts"]["100"]["bluesky"].update(last_report=5),
+        lambda d: d["posts"]["100"]["bluesky"].pop("last_report"),
+        lambda d: d["posts"]["100"].pop("bluesky"),
+        lambda d: d["posts"].update(abc=d["posts"]["100"]),
+    ]
+    cases = []
+    for mutate in mutations:
+        data = valid()
+        mutate(data)
+        cases.append(data)
+    return cases
+
+
+@pytest.mark.parametrize("data", corrupt_cases())
+def test_corrupt_content_is_an_error(data: Any) -> None:
+    with pytest.raises(StateError):
+        from_json(json.dumps(data))
+
+
+def test_valid_baseline_loads() -> None:
+    assert from_json(json.dumps(valid())) == full_state()
+
+
+def test_load_corrupt_file_names_it_and_leaves_it(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    path.write_text("{broken")
+    with pytest.raises(StateError, match="state.json"):
+        load(path)
+    assert path.read_text() == "{broken"
+
+
+def test_load_unreadable_file(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    path.write_bytes(b"\xff\xfe")
+    with pytest.raises(StateError, match="cannot be read"):
+        load(path)
+    with pytest.raises(StateError, match="cannot be read"):
+        load(tmp_path)
+
+
+def test_public_names() -> None:
+    assert state_module.NETWORKS == ("mastodon", "bluesky")
+    assert Post(1).progress("bluesky") == Progress()

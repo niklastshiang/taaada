@@ -54,12 +54,16 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
   the owner's word, on his account, the post deleted at once. A chosen TID works; a repeat is a
   500, so the relay looks the key up with `getRecord` before sending a part again (SPEC-relay.md,
   rule 6 and *Open*, 8).
-- [ ] **relay-5: Posting to Mastodon** (M): instance limit, `POST /api/v1/statuses`,
+- [x] **relay-5: Posting to Mastodon** (M): done 2026-12-10, `MastodonClient`, one attempt per
+  call; retries belong to the loop.: instance limit, `POST /api/v1/statuses`,
   `Idempotency-Key`, thread replies, errors without tokens; against `httpx.MockTransport`.
 - [ ] **relay-6: Posting to Bluesky** (M): session, refresh, the PDS from the DID document,
   `createRecord` with the record key, `root` and `parent`; against `httpx.MockTransport`.
   Depends on: relay-4.
-- [ ] **relay-7: The state file** (S): atomic writes, resume after part 2 of 3 on each network.
+- [x] **relay-7: The state file** (S): done 2026-12-10, pure functions over a frozen `State`,
+  atomic save. Noticed: the subagent wrote the code before the tests (against the house rule);
+  together with relay-5 the mutation score fell from 96.7 % to 95.5 %, so the tests of both
+  are strengthened next.: atomic writes, resume after part 2 of 3 on each network.
 - [ ] **relay-8: The loop** (M): long polling with `allowed_updates: ["channel_post"]`, offsets
   confirmed only when a post is done or given up, the networks independent, the retry schedule
   and the reports on a clock the test controls.
