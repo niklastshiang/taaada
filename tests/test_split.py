@@ -361,6 +361,55 @@ def test_a_cut_preformatted_block_without_a_language_stays_without() -> None:
     ]
 
 
+def code_block(text: str) -> Block:
+    return Block("preformatted", (Run(text),))
+
+
+def test_a_cut_preformatted_block_keeps_the_indentation_of_the_next_line() -> None:
+    parts = split([code_block("def f():\n    return 1\n    pass")], 22, len)
+    assert parts == [
+        [code_block("def f():\n    return 1")],
+        [code_block("    pass")],
+    ]
+
+
+def test_a_cut_preformatted_block_drops_only_one_line_break_and_keeps_blank_lines() -> None:
+    parts = split([code_block("one\n\n\ntwo\n\nthree")], 8, len)
+    assert parts == [
+        [code_block("one\n\n")],
+        [code_block("two\n")],
+        [code_block("three")],
+    ]
+
+
+def test_a_cut_preformatted_block_drops_a_crlf_line_break_whole() -> None:
+    assert split([code_block("one\r\ntwo\r\nthree")], 8, len) == [
+        [code_block("one")],
+        [code_block("two")],
+        [code_block("three")],
+    ]
+
+
+def test_a_cut_preformatted_block_without_a_line_break_that_fits_cuts_between_graphemes() -> None:
+    parts = split([code_block("  ab cd  ef")], 4, len)
+    assert parts == [[code_block("  ab")], [code_block(" cd ")], [code_block(" ef")]]
+
+
+def test_a_cut_preformatted_block_does_not_cut_at_a_sentence_end_or_at_white_space() -> None:
+    parts = split([code_block("end. next word")], 9, len)
+    assert parts == [[code_block("end. next")], [code_block(" word")]]
+
+
+def test_a_cut_preformatted_block_does_not_cut_at_a_line_break_that_leaves_an_empty_piece() -> None:
+    parts = split([code_block("\nabcdef")], 4, len)
+    assert parts == [[code_block("\nabc")], [code_block("def")]]
+
+
+def test_a_cut_preformatted_block_keeps_trailing_white_space_in_the_last_piece() -> None:
+    parts = split([code_block("abcdef\n  ")], 6, len)
+    assert parts == [[code_block("abcdef")], [code_block("\n  ")]]
+
+
 def test_a_cut_quote_gives_quotes() -> None:
     quote = Block("quote", (Run("abcdef"),))
     assert split([quote], 4, len) == [

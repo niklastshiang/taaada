@@ -96,12 +96,18 @@ CUT_PREFERENCES = (_is_line_break, _is_sentence_end, _is_white_space)
 """Where to cut, best first: after a line break, after a sentence end, at white space."""
 
 
-def _cut_once(clusters: list[str], sizes: list[int], start: int, room: int) -> tuple[int, int]:
+def _cut_once(
+    clusters: list[str], sizes: list[int], start: int, room: int, preformatted: bool
+) -> tuple[int, int]:
     """Cut one piece, at most `room` long, off the clusters from index `start` on.
 
     The rest must not fit in `room`. Gives the end of the piece and the index where the rest
     begins; the piece is empty (end == start) when it would be only white space. White space at
     the cut belongs to neither side. A cut position is an index between two graphemes.
+
+    In a preformatted block white space is content: the cut is after the last line break that
+    fits, and only that line break is dropped. If none fits, the cut is between two graphemes
+    and nothing is dropped.
     """
     widest = start
     used = 0
@@ -110,6 +116,13 @@ def _cut_once(clusters: list[str], sizes: list[int], start: int, room: int) -> t
         widest += 1
     if widest == start:
         raise ValueError(f"a grapheme is longer than the limit: {room}")
+    if preformatted:
+        line_break = next(
+            (k for k in range(widest, start + 1, -1) if _is_line_break(clusters, k)), None
+        )
+        if line_break is None:
+            return widest, widest
+        return line_break - 1, line_break
     first = start
     while first < widest and clusters[first].isspace():
         first += 1
@@ -146,7 +159,7 @@ def _cut_into(
         if sum(sizes[start:]) <= room:
             parts[-1].append(_slice(block, offsets[start], offsets[-1]))
             return
-        end, rest = _cut_once(clusters, sizes, start, room)
+        end, rest = _cut_once(clusters, sizes, start, room, block.kind == "preformatted")
         if end > start:
             parts[-1].append(_slice(block, offsets[start], offsets[end]))
             parts.append([])
@@ -161,7 +174,8 @@ def split(
     The caller will add `reserve` units to the first part, so that part stays that much
     shorter. Parts are filled in order; a block that does not fit starts a new part. A block
     longer than a part is cut, preferably after a line break, after a sentence end or at white
-    space, and otherwise between two graphemes. White space at a cut is dropped.
+    space, and otherwise between two graphemes. White space at a cut is dropped, except in a
+    preformatted block, where only the line break the cut is made at is dropped.
     A limit below 1, a negative reserve, a reserve that leaves no room or a grapheme longer than
     the room it has is a `ValueError`.
     """

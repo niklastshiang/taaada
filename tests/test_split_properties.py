@@ -135,10 +135,53 @@ def test_a_cut_leaves_no_white_space_at_the_start_or_end_of_a_piece(measure: Mea
         trimmed = [
             Block(b.kind, (Run(b.text.strip(), b.runs[0].styles, b.runs[0].link),), b.language)
             for b in some
-            if b.runs and b.text.strip()
+            if b.kind != "preformatted" and b.runs and b.text.strip()
         ]
         parts = split(trimmed, limit, measure, reserve)
         for block in (block for part in parts for block in part):
             assert block.text == block.text.strip()
+
+    check()
+
+
+PREFORMATTED = st.builds(
+    Block,
+    st.just("preformatted"),
+    st.lists(RUNS, min_size=1, max_size=3).map(tuple),
+    st.sampled_from([None, "python"]),
+)
+
+
+def _reachable(text: str, pieces: list[str]) -> bool:
+    """Can `text` be written as the pieces in order, with at most one line break between two?"""
+    positions = {0}
+    for index, piece in enumerate(pieces):
+        starts = (
+            positions
+            if index == 0
+            else {
+                p + len(gap)
+                for p in positions
+                for gap in ("", "\n", "\r\n")
+                if text.startswith(gap, p)
+            }
+        )
+        positions = {p + len(piece) for p in starts if text.startswith(piece, p)}
+    return len(text) in positions
+
+
+@pytest.mark.parametrize("measure", MEASURES)
+def test_a_cut_preformatted_block_joins_to_the_input_up_to_one_line_break_per_cut(
+    measure: Measure,
+) -> None:
+    @FAST
+    @given(block=PREFORMATTED, data=st.data())
+    def check(block: Block, data: st.DataObject) -> None:
+        widest = max((measure(g) for g in graphemes(block.text)), default=1)
+        limit = data.draw(st.integers(widest, widest + 30))
+        parts = split([block], limit, measure)
+        pieces = [b.text for part in parts for b in part]
+        assert all(b.kind == "preformatted" for part in parts for b in part)
+        assert _reachable(block.text, pieces)
 
     check()
