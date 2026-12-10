@@ -187,7 +187,10 @@ checkpoint. Sizes: S is one or two files, M three to five.
     `relay`.
   - Verify: the run logs, linked.
   - Depends on: announce-release-8.
-- [ ] **announce-release-10: Release 1 of Taaada** (S)
+- [x] **announce-release-10: Release 1 of Taaada** (S): done 2026-12-10, tag `1` on `d10cd9c`,
+  [the release](https://github.com/niklastshiang/taaada/releases/tag/1); CI green on the tag
+  ([48630068492](https://github.com/niklastshiang/taaada/actions/runs/48630068492)), with the
+  step that compares tag and version running for the first time.
   - Acceptance: the steps of `house-rules`, *Release*: the lessons pass, the usage records, the
     README's status and badges, version `1` in the code, the tag `1`; the release's title is
     `Release 1: <catcher>`, its notes open with the catcher, and the README shows it near its
