@@ -1,5 +1,7 @@
 """Tests for `split`: the model of a formatted text, its length and its division into parts."""
 
+from collections.abc import Sequence
+
 import pytest
 
 from taaada.split import Block, Run, Style, graphemes, length, split, utf16_units
@@ -450,3 +452,125 @@ def test_graphemes_keeps_flags_families_marks_and_crlf_whole() -> None:
     family = "👨\u200d👩\u200d👧"
     assert graphemes(f"🇩🇪🇫🇷{family}e\u0301\r\nx") == ["🇩🇪", "🇫🇷", family, "e\u0301", "\r\n", "x"]
     assert graphemes("") == []
+
+
+# The second limit: formatted stretches (rule 10)
+
+
+def formatted(text: str) -> Run:
+    return Run(text, frozenset({Style.BOLD}))
+
+
+def count_formatted_runs(blocks: Sequence[Block]) -> int:
+    """A stand-in counter: the maximal groups of neighbouring formatted runs with one format."""
+    groups = 0
+    for block in blocks:
+        previous: tuple[frozenset[Style], str | None] | None = None
+        for run in block.runs:
+            key = (run.styles, run.link) if run.styles or run.link else None
+            if key is not None and key != previous:
+                groups += 1
+            previous = key
+    return groups
+
+
+def split_by_stretches(blocks: Sequence[Block], limit: int, most: int) -> list[list[Block]]:
+    return split(blocks, limit, len, max_stretches=most, count_stretches=count_formatted_runs)
+
+
+def test_without_a_second_limit_a_part_can_hold_any_number_of_stretches() -> None:
+    block = Block("paragraph", tuple(formatted(str(i)) if i % 2 else Run(".") for i in range(300)))
+    assert split([block], 10_000, len) == [[block]]
+
+
+def test_blocks_are_kept_whole_where_they_fit_the_second_limit() -> None:
+    blocks = [Block("paragraph", (formatted(c),)) for c in "abc"]
+    assert split_by_stretches(blocks, 100, 2) == [blocks[:2], blocks[2:]]
+
+
+def test_a_part_may_hold_exactly_as_many_stretches_as_the_second_limit() -> None:
+    blocks = [Block("paragraph", (formatted(c),)) for c in "ab"]
+    assert split_by_stretches(blocks, 100, 2) == [blocks]
+
+
+def test_a_block_with_too_many_stretches_is_cut_between_two_runs() -> None:
+    runs = (formatted("a"), Run(" x "), formatted("b"), Run(" y "), formatted("c"))
+    block = Block("paragraph", runs)
+    assert split_by_stretches([block], 100, 2) == [
+        [Block("paragraph", runs[:4])],
+        [Block("paragraph", runs[4:])],
+    ]
+
+
+def test_a_cut_between_runs_drops_no_white_space() -> None:
+    runs = (formatted("a"), Run(" "), formatted("b"), Run(" "), formatted("c"))
+    parts = split_by_stretches([Block("paragraph", runs)], 100, 1)
+    assert [[b.text for b in part] for part in parts] == [["a "], ["b "], ["c"]]
+
+
+def test_a_cut_by_stretches_keeps_the_kind_and_the_language_of_the_block() -> None:
+    runs = (formatted("a"), Run("-"), formatted("b"))
+    code = Block("preformatted", runs, "python")
+    quote = Block("quote", runs)
+    assert split_by_stretches([code], 100, 1) == [
+        [Block("preformatted", runs[:2], "python")],
+        [Block("preformatted", runs[2:], "python")],
+    ]
+    assert split_by_stretches([quote], 100, 1) == [
+        [Block("quote", runs[:2])],
+        [Block("quote", runs[2:])],
+    ]
+
+
+def test_the_pieces_of_a_block_cut_by_stretches_do_not_share_a_part() -> None:
+    runs = (formatted("a"), Run("-"), formatted("b"))
+    after = paragraph("z")
+    parts = split_by_stretches([Block("paragraph", runs), after], 100, 1)
+    assert parts == [[Block("paragraph", runs[:2])], [Block("paragraph", runs[2:]), after]]
+
+
+def test_a_block_that_has_too_many_stretches_for_the_part_starts_a_new_one() -> None:
+    first = Block("paragraph", (formatted("a"),))
+    big = Block("paragraph", (formatted("b"), Run("-"), formatted("c")))
+    parts = split_by_stretches([first, big], 100, 2)
+    assert parts == [[first], [big]]
+
+
+def test_a_block_cut_by_stretches_is_cut_by_length_as_well() -> None:
+    runs = (formatted("aaaa bbbb"), Run("-"), formatted("cccc dddd"))
+    parts = split_by_stretches([Block("paragraph", runs)], 5, 1)
+    assert [[b.text for b in part] for part in parts] == [
+        ["aaaa"],
+        ["bbbb-"],
+        ["cccc"],
+        ["dddd"],
+    ]
+    assert all(count_formatted_runs(part) <= 1 for part in parts)
+
+
+def test_the_reserve_shortens_the_first_piece_of_a_block_cut_by_stretches() -> None:
+    runs = (formatted("abcd"), Run("-"), formatted("efgh"))
+    parts = split(
+        [Block("paragraph", runs)], 5, len, 2, max_stretches=1, count_stretches=count_formatted_runs
+    )
+    assert [[b.text for b in part] for part in parts] == [["abc"], ["d-"], ["efgh"]]
+
+
+def test_a_second_limit_needs_its_counter_and_a_counter_needs_its_limit() -> None:
+    with pytest.raises(ValueError, match="together"):
+        split([paragraph("a")], 10, len, max_stretches=1)
+    with pytest.raises(ValueError, match="together"):
+        split([paragraph("a")], 10, len, count_stretches=count_formatted_runs)
+
+
+def test_a_second_limit_below_one_is_an_error() -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        split_by_stretches([paragraph("a")], 10, 0)
+
+
+def test_a_single_run_with_more_stretches_than_the_second_limit_is_an_error() -> None:
+    def two_each(blocks: Sequence[Block]) -> int:
+        return 2 * sum(len(block.runs) for block in blocks)
+
+    with pytest.raises(ValueError, match="run"):
+        split([paragraph("a")], 10, len, max_stretches=1, count_stretches=two_each)

@@ -1,17 +1,19 @@
 """Splits a formatted text into parts that each fit a limit. Pure logic: no network, no file."""
 
-import importlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import Literal
 
+import regex
+
 type Measure = Callable[[str], int]
 """A function from a string to its length. It must add up: the length of two strings put
 together is the sum of their lengths."""
 
-# `regex` ships no type stubs, so it is loaded in a way that keeps `mypy --strict` quiet.
-_regex = importlib.import_module("regex")
+type CountStretches = Callable[[Sequence["Block"]], int]
+"""A function from blocks to the number of formatted stretches they hold (for Telegram: the
+number of tags). A slice of some blocks must not hold more than the blocks."""
 
 SENTENCE_MARKS = ".!?:"
 
@@ -64,8 +66,7 @@ def length(blocks: Sequence[Block], measure: Measure) -> int:
 
 def graphemes(text: str) -> list[str]:
     """The text cut into extended grapheme clusters (`\\X` of the `regex` package)."""
-    found: list[str] = _regex.findall(r"\X", text)
-    return found
+    return regex.findall(r"\X", text)
 
 
 def _slice(block: Block, start: int, end: int) -> Block:
@@ -166,8 +167,41 @@ def _cut_into(
         start = rest
 
 
+def _holds(blocks: Sequence[Block], most: int | None, count: CountStretches | None) -> bool:
+    """Whether the blocks hold no more stretches than `most`; always, without a second limit."""
+    return most is None or count is None or count(blocks) <= most
+
+
+def _cut_by_stretches(block: Block, most: int, count: CountStretches) -> list[Block]:
+    """The block cut between two runs into pieces that each hold at most `most` stretches, each
+    piece as long as it can be. No text is dropped. The block itself if it holds no more."""
+    if count([block]) <= most:
+        return [block]
+    pieces: list[Block] = []
+    start = 0
+    while start < len(block.runs):
+        end = start + 1
+        while end <= len(block.runs) and count([_with_runs(block, start, end)]) <= most:
+            end += 1
+        if end == start + 1:
+            raise ValueError(f"a single run holds more stretches than the limit: {most}")
+        pieces.append(_with_runs(block, start, end - 1))
+        start = end - 1
+    return pieces
+
+
+def _with_runs(block: Block, start: int, end: int) -> Block:
+    return Block(block.kind, block.runs[start:end], block.language)
+
+
 def split(
-    blocks: Sequence[Block], limit: int, measure: Measure, reserve: int = 0
+    blocks: Sequence[Block],
+    limit: int,
+    measure: Measure,
+    reserve: int = 0,
+    *,
+    max_stretches: int | None = None,
+    count_stretches: CountStretches | None = None,
 ) -> list[list[Block]]:
     """Cut the blocks into parts that each are at most `limit` long.
 
@@ -178,6 +212,11 @@ def split(
     preformatted block, where only the line break the cut is made at is dropped.
     A limit below 1, a negative reserve, a reserve that leaves no room or a grapheme longer than
     the room it has is a `ValueError`.
+
+    A second limit is given by `max_stretches` and `count_stretches` together: no part holds
+    more formatted stretches than that, by the count. Blocks are kept whole where they fit; a
+    block with more is cut between two runs, at the last run boundary that fits, and drops no
+    white space there. A single run with more than the limit is a `ValueError`.
     """
     if limit < 1:
         raise ValueError(f"the limit must be at least 1, not {limit}")
@@ -185,15 +224,27 @@ def split(
         raise ValueError(f"the reserve must not be negative, not {reserve}")
     if reserve >= limit:
         raise ValueError(f"the reserve leaves no room: {reserve} of {limit}")
+    if (max_stretches is None) != (count_stretches is None):
+        raise ValueError("max_stretches and count_stretches are given together")
+    if max_stretches is not None and max_stretches < 1:
+        raise ValueError(f"the limit of stretches must be at least 1, not {max_stretches}")
     parts: list[list[Block]] = [[]]
     for block in blocks:
         if not block.text:
             continue
         room = limit - reserve if len(parts) == 1 else limit
-        if length([*parts[-1], block], measure) <= room:
+        if length([*parts[-1], block], measure) <= room and _holds(
+            [*parts[-1], block], max_stretches, count_stretches
+        ):
             parts[-1].append(block)
             continue
         if parts[-1]:
             parts.append([])
-        _cut_into(parts, block, limit, reserve, measure)
+        pieces = [block]
+        if max_stretches is not None and count_stretches is not None:
+            pieces = _cut_by_stretches(block, max_stretches, count_stretches)
+        for index, piece in enumerate(pieces):
+            if index > 0:
+                parts.append([])
+            _cut_into(parts, piece, limit, reserve, measure)
     return [part for part in parts if part]
