@@ -12,7 +12,7 @@ from taaada.split import Block, BlockKind, Run, Style
 
 FAST = settings(max_examples=80, deadline=None, derandomize=True, database=None)
 
-NUMBER = re.compile(r"\n\n(\d+)/(\d+)\Z")
+NUMBER = re.compile(r"\n\n\((\d+)/(\d+)\)\Z")
 
 
 def paragraph(*runs: Run) -> Block:
@@ -99,8 +99,8 @@ def test_a_post_of_1000_characters_is_a_thread() -> None:
     words = " ".join(["word"] * 200)  # 999 characters
     parts = mastodon_parts([paragraph(Run(words))], 500)
     assert len(parts) == 3
-    assert parts[0].endswith("\n\n1/3")
-    assert parts[2].endswith("\n\n3/3")
+    assert parts[0].endswith("\n\n(1/3)")
+    assert parts[2].endswith("\n\n(3/3)")
     assert all(mastodon_count(part) <= 500 for part in parts)
 
 

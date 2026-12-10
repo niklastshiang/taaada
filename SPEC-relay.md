@@ -20,7 +20,7 @@ A channel post of 1,000 characters with a link behind the word "here":
 Mastodon (public, three posts as a thread)        Bluesky (four posts as a thread)
 …first part of the text…                          …first part…
                                                    
-1/3                                                1/4
+(1/3)                                              (1/4)
 ```
 
 - The text is the owner's, unchanged. Formatting that the network cannot show is dropped
@@ -30,7 +30,7 @@ Mastodon (public, three posts as a thread)        Bluesky (four posts as a threa
   on both.
 - A quote keeps its lines, each starting with `> `. Code keeps its characters and indentation.
 - A post that needs more than one part becomes a thread: each next part replies to the one
-  before, and every part ends with a line of its own, `1/3`, `2/3`, `3/3`. A post that fits
+  before, and every part ends with a line of its own, `(1/3)`, `(2/3)`, `(3/3)` (owner, 2026-12-10). A post that fits
   one part has no number.
 - A post with a picture is relayed as its caption; the picture is missing until version 3. A
   picture without a caption is not relayed. An album (several pictures sent together) is relayed
@@ -80,7 +80,7 @@ state, and the loop.
      its UTF-8 bytes divided by ten, rounded up, and at least 1, against a limit of 300; so both
      limits hold, and ordinary text counts one per grapheme.
 3. **Splitting.** `split` with that measure and limit, with room kept in every part for the
-   number line (`\n\n` and `i/n`). This needs one addition to `split`: a reserve for every part,
+   number line (`\n\n` and `(i/n)`). This needs one addition to `split`: a reserve for every part,
    not only the first (task `split-6`).
 4. **Writing.** Mastodon gets plain text: styles dropped, `text (URL)` for a hidden link,
    `> ` before each line of a quote. Bluesky gets the same text without the written-out

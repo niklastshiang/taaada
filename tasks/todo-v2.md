@@ -44,8 +44,9 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
 
 ### Checkpoint: parts
 
-- [ ] `scripts/check.sh full` green; a long post from the test channel (recorded JSON) gives
-  parts the owner has looked at.
+- [x] `scripts/check.sh full` green; a long post from the test channel (recorded JSON) gives
+  parts the owner has looked at (2026-12-10: 3 parts for Mastodon, 4 for Bluesky; the owner
+  asked for the number in brackets, "(1/3)", and got it).
 
 ## Phase 2: posting, state and the loop
 

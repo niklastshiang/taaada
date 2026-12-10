@@ -11,7 +11,7 @@ from taaada.split import Block, BlockKind, Run, Style, graphemes
 
 FAST = settings(max_examples=80, deadline=None, derandomize=True, database=None)
 
-NUMBER = re.compile(r"\n\n(\d+)/(\d+)\Z")
+NUMBER = re.compile(r"\n\n\((\d+)/(\d+)\)\Z")
 LINK = "app.bsky.richtext.facet#link"
 TAG = "app.bsky.richtext.facet#tag"
 
@@ -228,8 +228,8 @@ def test_a_post_of_1000_characters_is_a_thread() -> None:
     parts = bluesky_parts([paragraph(Run(words))])
     assert len(parts) == 4
     assert [NUMBER.search(part.text) is not None for part in parts] == [True] * 4
-    assert parts[0].text.endswith("\n\n1/4")
-    assert parts[3].text.endswith("\n\n4/4")
+    assert parts[0].text.endswith("\n\n(1/4)")
+    assert parts[3].text.endswith("\n\n(4/4)")
     assert all(within_limits(part.text) for part in parts)
 
 

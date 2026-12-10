@@ -123,7 +123,7 @@ on the private test channel before a release, and each module spec lists those c
   - A post with a picture is relayed as its caption alone, until version 3; a picture without
     a caption is not relayed.
   - A forwarded post is not relayed: Mastodon and Bluesky get only what the owner wrote.
-  - A long post becomes a thread whose parts end with their number ("1/3").
+  - A long post becomes a thread whose parts end with their number in brackets ("(1/3)", owner, 2026-12-10, after seeing the parts of a real post).
   - A link hidden behind text stays hidden on Bluesky (a facet) and is written out on Mastodon
     as "text (URL)".
   - Mastodon posts are public.

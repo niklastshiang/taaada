@@ -59,7 +59,7 @@ Mastodon and Bluesky with other limits and other ways to count.
 9. A measure has to add up over graphemes: the length of a text is the sum of the lengths of
    its graphemes. `len` and `utf16_units` do.
 11. A reserve for every part (2026-12-10, for `relay`, which adds a number line such as
-    `\n\ni/n` to each part): `split` takes `reserve_each`, the number of units the caller will
+    `\n\n(i/n)` to each part): `split` takes `reserve_each`, the number of units the caller will
     add to every part. No part is longer than `limit - reserve_each`, and the first part is
     shorter by `reserve` as well. A reserve for every part that, alone or with `reserve`, leaves
     no room is a `ValueError`, as in rule 7. With both reserves 0 nothing changes.

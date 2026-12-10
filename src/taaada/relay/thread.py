@@ -23,8 +23,8 @@ class Part:
 
 
 def number_line(index: int, count: int) -> str:
-    """The line that ends part `index` of `count`: a blank line, then `index/count`."""
-    return f"{SEPARATOR}{index}/{count}"
+    """The line that ends part `index` of `count`: a blank line, then `(index/count)`."""
+    return f"{SEPARATOR}({index}/{count})"
 
 
 def quote_marked(block: Block) -> Block:
@@ -47,7 +47,7 @@ def thread(
     number line and `reserve_each` (which the caller adds to every part) counted in.
 
     Everything that fits, with `reserve_each`, is one part with no number line. Otherwise
-    the number line `\\n\\n{i}/{n}` is kept free in every part, sized for the widest number
+    the number line `\\n\\n({i}/{n})` is kept free in every part, sized for the widest number
     of as many digits as `n` has. No text: no parts. Room that is too small is a `ValueError`
     from `split`."""
     if not any(block.text for block in blocks):
