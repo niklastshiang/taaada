@@ -16,7 +16,7 @@ Approved by the owner on 2026-12-10 ("passt").
 | `announce-release` | A release becomes a message in the channel. Runs in GitHub Actions in the project's repository. | `split`, `telegram` | [SPEC-announce-release.md](SPEC-announce-release.md), version 1, approved 2026-12-10 |
 | `relay` | The owner's channel posts go to Mastodon and Bluesky as text, long ones as a thread. A service with long polling. | `split`, `telegram` | [approved](SPEC-relay.md) (owner, 2026-12-10) |
 | `rollout` | The wheel on a GitHub release, the role in `infra`, the systemd service with its limits. | `relay` | [approved](SPEC-rollout.md) (owner, 2026-12-11) |
-| `pictures` | Relay the pictures of channel posts; settles alternative text and Bluesky's limit of 2,000,000 bytes. | `relay` | not written yet |
+| `pictures` | Relay the pictures of channel posts; settles alternative text and Bluesky's limit of 2,000,000 bytes. | `relay` | [draft](SPEC-pictures.md), not approved yet |
 | `announce-blog` | A new blog post on tshia.ng becomes a message in the channel. | `telegram` | not written yet |
 
 Module ids are stable; a task is named by its module and a number within it (`relay-3`).
