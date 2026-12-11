@@ -128,3 +128,10 @@ Update on 2026-12-11, the owner: an update of uv must not block. Homebrew update
 computer on its own, and the exact `required-version` stopped every command (here once, in
 `infra` twice). `required-version` is now a minimum (`>=0.13.14`); a newer uv just runs. CI and
 the release workflow keep one exact version, raised in a commit of its own.
+
+Checked again before release 2, on 2026-12-11 (PyPI and the projects' pages, read that day):
+`regex` 2026.12.8 → 2026.12.10 (released 2026-12-10; fixes a crash in `Match.span()` and two
+hangs), `ruff` 0.17.6 → 0.17.7 (2026-12-10), `hypothesis` 6.170.40 → 6.171.0 (2026-12-11).
+`types-regex` stays at 2026.12.8.20261209, still the newest. Everything else was the newest
+already: httpx 0.29.0, mypy 2.4.1, pytest 9.2.0, pytest-cov 7.1.0, coverage 7.18.0, mutmut
+3.10.0, uv 0.13.14, gitleaks 8.30.1, actions/checkout v7.0.1, astral-sh/setup-uv v10.4.2.
