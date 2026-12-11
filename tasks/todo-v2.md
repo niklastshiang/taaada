@@ -108,7 +108,9 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
   Was: a workflow on `release: published` that
   builds the wheel and attaches it, `requirements.txt` and `SHA256SUMS`; a test of the
   workflow file.
-- [ ] **Release 2** of Taaada: the first that carries the wheel; also the announcement of only
+- [x] **Release 2** of Taaada (2026-12-11, `5091e98`, "Write once, post thrice"; the wheel,
+  `requirements.txt` and `SHA256SUMS` are attached and match; Stickler `b8d5c7f` and saeksiboii
+  `786780e` pin it): the first that carries the wheel; also the announcement of only
   the title and the first paragraph. Catcher and first paragraph settled with the owner; then
   Stickler and saeksiboii pin it.
 - [ ] **rollout-2: The role `taaada` in `infra`** (M): its spec there first (a section that
