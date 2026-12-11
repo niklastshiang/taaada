@@ -174,7 +174,13 @@ def test_release_passes_the_tag_through_env_and_no_script_interpolates() -> None
 
 
 def test_release_installs_the_uv_that_pyproject_requires() -> None:
-    required = re.search(r'required-version = "==([0-9.]+)"', (ROOT / "pyproject.toml").read_text())
-    assert required
-    assert f'version: "{required.group(1)}"' in RELEASE
+    required = re.search(
+        r'required-version = ">=([0-9]+\.[0-9]+\.[0-9]+)"', (ROOT / "pyproject.toml").read_text()
+    )
+    assert required, "required-version in pyproject.toml must be a minimum of the form >=X.Y.Z"
+    check = (ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
+    for text in (check, RELEASE):
+        installed = re.findall(r'setup-uv@[^\n]*\n(?:[^\n]*\n)*?\s*version: "([^"]+)"', text)
+        assert installed, "every workflow must install uv with setup-uv"
+        assert installed == [required.group(1)] * len(installed)
     assert "uv build --wheel" in RELEASE

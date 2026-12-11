@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.14" # the same as required-version in pyproject.toml
+          version: "0.13.14" # the minimum in pyproject.toml; CI pins it exactly
       - name: The tag has to be the version in pyproject.toml (principle "Release numbering")
         env:
           TAG: ${{ github.event.release.tag_name }}

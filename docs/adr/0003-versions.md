@@ -123,3 +123,8 @@ Homebrew updated uv, and `required-version` stopped every command). A patch rele
 small enhancements, nothing that changes how this project builds or locks. Python stays at
 3.14.10, the version the server runs. Source: https://github.com/astral-sh/uv/releases/tag/0.13.14
 (read 2026-12-11).
+
+Update on 2026-12-11, the owner: an update of uv must not block. Homebrew updates uv on his
+computer on its own, and the exact `required-version` stopped every command (here once, in
+`infra` twice). `required-version` is now a minimum (`>=0.13.14`); a newer uv just runs. CI and
+the release workflow keep one exact version, raised in a commit of its own.
