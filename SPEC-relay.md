@@ -39,9 +39,17 @@ Mastodon (public, three posts as a thread)        Bluesky (four posts as a threa
 ## Interface
 
 **The command.** `taaada relay` runs until it is stopped: it asks Telegram for new channel posts
-(long polling) and relays each one. `taaada relay --dry-run` does the same but posts nothing
-and prints, for each post, the parts it would send to each network; it confirms nothing to
-Telegram, so a dry run can be repeated. `rollout` runs `taaada relay` as a service.
+(long polling) and relays each one; SIGTERM or Ctrl-C stops it after the step it is in.
+`taaada relay --dry-run` posts nothing: it makes one pass over the posts Telegram holds for
+the bot, prints for each the parts it would send to each network (on Bluesky with its links and
+tags), and ends. Telegram does not always hand over every waiting update at once (seen on
+2026-12-11: one poll brought six posts, the next two only one), so the pass polls until two
+polls in a row bring nothing new, at most five times, and prints the posts in update order. It confirms nothing to Telegram and writes no state, so a dry run can be
+repeated; it needs only `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL` and `MASTODON_URL` (for the
+instance's limit, read without a token). One pass rather than a loop (2026-12-11): without
+confirming, every poll would return the same posts again. `rollout` runs `taaada relay` as a
+service. A missing or malformed variable ends the command with exit code 2 and names the
+variable, never its value.
 
 **Configuration** comes from the environment, so that `rollout` decides where the files are:
 

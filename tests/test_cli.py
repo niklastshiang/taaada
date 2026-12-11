@@ -1,4 +1,4 @@
-"""Tests for the command `taaada`: only `--version` and `--help` exist so far."""
+"""Tests for the command `taaada`: `--version`, `--help` and the description."""
 
 import runpy
 
@@ -25,8 +25,8 @@ def test_help_says_what_taaada_will_be_and_what_it_can_do_so_far(
     assert text.startswith("usage: taaada [-h] [--version]")
     assert (
         "Taaada will relay posts from the owner's Telegram channel to Mastodon and Bluesky, "
-        "and announce releases of his projects in that channel. So far it can prepare and send "
-        "the announcement of a release; relaying does not exist yet."
+        "and announce releases of his projects in that channel. `relay` does the first, "
+        "`announce-release` the second."
     ) in text
     assert text.endswith(
         "-h, --help show this help message and exit --version show program's "
@@ -140,7 +140,8 @@ def test_the_top_help_lists_the_command_with_its_description(
     text = help_of([], capsys)
     assert text.startswith("usage: taaada [-h] [--version] command ... Taaada will relay")
     assert text.endswith(
-        "positional arguments: command announce-release announce a release of a project "
+        "positional arguments: command relay relay the channel's posts to Mastodon and Bluesky "
+        "until stopped announce-release announce a release of a project "
         "options: -h, --help show this help message and exit --version show program's "
         "version number and exit"
     )

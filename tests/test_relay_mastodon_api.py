@@ -504,3 +504,24 @@ def test_the_header_names_go_out_as_the_api_documents_them() -> None:
     names = [name for name, _ in seen[0].headers.raw]
     assert b"Authorization" in names
     assert b"Idempotency-Key" in names
+
+
+def test_without_a_token_no_authorization_header_is_sent() -> None:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={})
+
+    http = httpx.Client(transport=httpx.MockTransport(record))
+    assert MastodonClient(http, BASE, "").max_characters() == 500
+    (request,) = seen
+    assert "Authorization" not in request.headers
+
+
+def test_without_a_token_an_error_text_is_kept_as_it_is() -> None:
+    http = httpx.Client(transport=httpx.MockTransport(answering(404, {"error": "gone"})))
+    client = MastodonClient(http, BASE, "")
+    with pytest.raises(MastodonError) as caught:
+        client.max_characters()
+    assert str(caught.value) == "Mastodon answered 404: gone"

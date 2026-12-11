@@ -73,14 +73,23 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
   Was: long polling with `allowed_updates: ["channel_post"]`, offsets
   confirmed only when a post is done or given up, the networks independent, the retry schedule
   and the reports on a clock the test controls.
-- [ ] **relay-9: The command** (S): `taaada relay` and `--dry-run`, configuration from the
+- [x] **relay-9: The command** (S): done 2026-12-11; the dry run polls until nothing new comes
+  (Telegram does not hand over every waiting update at once). Found on the way: the Mastodon
+  client with an empty token replaced every empty string in an error text; fixed test-first.
+  Was: `taaada relay` and `--dry-run`, configuration from the
   environment, help text and the description in `cli.py`.
 
 ### Checkpoint: the dry run
 
 - [ ] By hand, on the test channel with the test bot: `taaada relay --dry-run` for the posts
-  named in the spec's *Success criteria*; the owner looks at the parts.
-- [ ] A post by the bot itself does not reach the relay with its settings.
+  named in the spec's *Success criteria*; the owner looks at the parts. Run 2026-12-11: a long
+  post, a hidden link, a quote with code, a picture with a caption, an edit (the original is
+  shown) and a forward from another channel (skipped) came out as the spec says. A forward of
+  the owner's own message carries no forward origin in Telegram and is relayed as his post.
+  Waiting for the owner's word on the parts.
+- [x] A post by the bot itself does not reach the relay with its settings: 2026-12-11, the
+  test bot posted message 10 in the test channel; five polls with `allowed_updates
+  ["channel_post"]` did not bring it.
 
 ## Phase 3: `rollout`
 

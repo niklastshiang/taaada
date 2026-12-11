@@ -92,7 +92,9 @@ class MastodonClient:
     ) -> httpx.Response:
         """One request; the answer when its status is below 400. Everything else is raised
         outside the `except`, so nothing is chained."""
-        all_headers = {"Authorization": f"Bearer {self._token}", **headers}
+        all_headers = dict(headers)
+        if self._token:
+            all_headers = {"Authorization": f"Bearer {self._token}", **headers}
         failure: str
         try:
             response = self._http.request(
@@ -111,7 +113,8 @@ class MastodonClient:
         raise MastodonError(f"could not reach Mastodon: {failure}", reason=failure, retryable=True)
 
     def _clean(self, text: str) -> str:
-        return " ".join(text.replace(self._token, "[token]").split())[:REASON_LIMIT]
+        hidden = text.replace(self._token, "[token]") if self._token else text
+        return " ".join(hidden.split())[:REASON_LIMIT]
 
     def _refusal(self, response: httpx.Response) -> MastodonError:
         status = response.status_code
