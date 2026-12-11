@@ -93,5 +93,21 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
 
 ## Phase 3: `rollout`
 
-- [ ] A spec for `rollout` (the wheel on a release, the role in `infra`, the service), approved
-  by the owner, before any of it is built; then its tasks here.
+- [x] A spec for `rollout` (the wheel on a release, the role in `infra`, the service), approved
+  by the owner, before any of it is built; then its tasks here. SPEC-rollout.md, approved
+  2026-12-11.
+- [ ] **relay-10: Posts and the last poll in the state** (S): the blocks and date of every
+  unfinished post, so a restart works without Telegram's copy; the time of the last answered
+  poll, and one report when it is more than 24 hours old (SPEC-relay 8, 9). The state's
+  version goes to 2; a version-1 file is read as before (no blocks: such posts come from
+  Telegram as today).
+- [ ] **rollout-1: The wheel on the release** (S): a workflow on `release: published` that
+  builds the wheel and attaches it, `requirements.txt` and `SHA256SUMS`; a test of the
+  workflow file.
+- [ ] **Release 2** of Taaada: the first that carries the wheel; also the announcement of only
+  the title and the first paragraph. Catcher and first paragraph settled with the owner; then
+  Stickler and saeksiboii pin it.
+- [ ] **rollout-2: The role `taaada` in `infra`** (M): its spec there first (a section that
+  points here), then the role with the machine test of SPEC-rollout's *Success criteria*.
+- [ ] **rollout-3: Turning it on** (by hand, the owner): the secrets, the dry run on the
+  server, the switch, one real post.

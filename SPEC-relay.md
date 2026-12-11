@@ -120,14 +120,19 @@ state, and the loop.
 
 ## State, retries and reports
 
-8. **The state file** holds Telegram's offset and, for every post not yet finished on both
-   networks, which parts each network already has, with their ids. It is written after every
+8. **The state file** holds Telegram's offset, the time of the last poll that Telegram
+   answered, and, for every post not yet finished on both networks, its blocks, date and which
+   parts each network already has, with their ids. The blocks are there so that a restart late
+   in a long outage, when Telegram may have dropped the update, still has the post (owner,
+   2026-12-11). It is written after every
    part, atomically (a new file, then a rename). An update is confirmed to Telegram (offset
    past it) only when the post is finished on both networks or given up.
 9. **After a pause** (a restart, the server down) the service reads the state, finishes the
    threads it had begun, and then takes everything Telegram still holds, in order. Telegram
    keeps updates that were not confirmed for at most 24 hours; a pause longer than that loses
-   posts, and the service reports that it cannot know which.
+   posts, and the service reports that it cannot know which: at its first answered poll, when
+   the last one in the state is more than 24 hours old, the owner gets one message saying so,
+   with the time of that last poll.
 10. **Retries.** A network error, a timeout or a 5xx is tried again after 1, 2, 4 … minutes, at
     most an hour apart, for up to 24 hours; a 429 waits for `Retry-After` or the rate-limit
     reset where given. A refusal that will not change by waiting (401, 403, 422, a post the
