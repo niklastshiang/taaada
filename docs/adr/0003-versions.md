@@ -39,8 +39,8 @@ two questions that reopened ADR 0002 for a moment.
 |---|---|---|
 | Python on the server | 3.14.10 (Rocky Linux package `python3.14-3.14.10-1.el10_3`) | – |
 | Python for development and CI | 3.14.10, the server's version (see the note below) | 2026-10-25 |
-| uv | 0.13.13 | 2026-12-04 |
-| Build backend `uv_build` | 0.13.13 | 2026-12-04 |
+| uv | 0.13.14 | 2026-12-10 |
+| Build backend `uv_build` | 0.13.14 | 2026-12-10 |
 | httpx | 0.29.0 | 2026-11-26 |
 | regex | 2026.12.8 | 2026-12-08 |
 | ruff | 0.17.6 | 2026-11-19 |
@@ -117,3 +117,9 @@ All read on 2026-12-10.
 - https://raw.githubusercontent.com/bluesky-social/bsky/main/lexicons/app/bsky/feed/post.json and
   `.../app/bsky/embed/images.json` (read through a summarising tool; read the raw files before
   the code relies on the numbers)
+
+Update on 2026-12-11: uv and `uv_build` 0.13.13 → 0.13.14 (released 2026-12-10; the owner's
+Homebrew updated uv, and `required-version` stopped every command). A patch release: fixes and
+small enhancements, nothing that changes how this project builds or locks. Python stays at
+3.14.10, the version the server runs. Source: https://github.com/astral-sh/uv/releases/tag/0.13.14
+(read 2026-12-11).

@@ -123,7 +123,7 @@ The plan, in four versions ([`SPEC.md`](SPEC.md)):
 
 ## `> BUILD IT YOURSELF`
 
-You need [uv](https://docs.astral.sh/uv/) 0.13.13 and
+You need [uv](https://docs.astral.sh/uv/) 0.13.14 and
 [gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1. uv installs Python 3.14 and every
 package at the pinned version.
 

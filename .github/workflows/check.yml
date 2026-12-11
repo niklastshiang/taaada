@@ -21,7 +21,7 @@ jobs:
           fetch-depth: 0 # the floor guard compares against the state before the push
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.13.13" # the same as required-version in pyproject.toml
+          version: "0.13.14" # the same as required-version in pyproject.toml
       - name: Python and tools at the pinned versions (.python-version, uv.lock)
         run: uv sync --locked
       - name: A tag has to be the version in the code (principle "Release numbering")
