@@ -44,7 +44,7 @@ Each module spec gives its objective, interface, behaviour, success criteria, wh
 scope and what is open. What follows holds for all of them and is not repeated there.
 
 **Tech stack** ([ADR 0002](docs/adr/0002-stack.md), [ADR 0003](docs/adr/0003-versions.md)):
-Python 3.14, uv 0.13.14, `httpx` 0.29.0, `regex` 2026.12.8. A new runtime dependency is a
+Python 3.14, uv 0.13.14, `httpx` 0.29.0, `regex` 2026.12.10. A new runtime dependency is a
 question for the owner.
 
 **Commands**

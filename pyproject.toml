@@ -12,7 +12,7 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15" # Rocky Linux 10 packages Python 3.14 (ADR 0002)
 dependencies = [
     "httpx==0.29.0",
-    "regex==2026.12.8",
+    "regex==2026.12.10",
 ]
 
 [project.scripts]
@@ -23,12 +23,12 @@ taaada = "taaada.cli:main"
 [dependency-groups]
 dev = [
     "coverage==7.18.0",
-    "hypothesis==6.170.40",
+    "hypothesis==6.171.0",
     "mutmut==3.10.0",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "types-regex==2026.12.8.20261209",
 ]
 
