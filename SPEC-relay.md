@@ -212,7 +212,8 @@ For the owner:
 
 4. **The accounts.** Settled (owner, 2026-12-10): Mastodon `@niklastshiang` on
    `mastodon.social` (500 characters, a URL counts 23, read 2026-12-10), with a token of the
-   application "Taaada" that has `write:statuses` and `profile` only; Bluesky
+   application "Taaada" that has `write:statuses` and `profile` only (since 2026-12-11 also
+   `write:media`, for version 3, `pictures`; a new token, owner); Bluesky
    `niklastshiang.bsky.social`, with an app password without access to direct messages. They
    are settings for `rollout`, not part of the code.
 
