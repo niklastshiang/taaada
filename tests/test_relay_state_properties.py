@@ -22,7 +22,9 @@ from taaada.relay.state import (
     record_part,
     record_report,
     save,
+    set_last_poll,
 )
+from taaada.split import Block, Run, Style
 
 FAST = settings(max_examples=60, deadline=None, derandomize=True, database=None)
 
@@ -37,8 +39,27 @@ def only_known(key: int, change: Operation) -> Operation:
     return lambda state: change(state) if key in state.posts else state
 
 
-def add(key: int, update_id: int) -> Operation:
-    return lambda state: add_post(state, key, update_id)
+RUN = st.builds(
+    Run,
+    TEXT,
+    st.frozensets(st.sampled_from(list(Style))),
+    st.none() | TEXT,
+    st.booleans(),
+)
+BLOCK = st.builds(
+    Block,
+    st.sampled_from(["paragraph", "preformatted", "quote"]),
+    st.lists(RUN, max_size=3).map(tuple),
+    st.none() | TEXT,
+)
+
+
+def add(key: int, update_id: int, date: int | None, blocks: list[Block] | None) -> Operation:
+    return lambda state: add_post(state, key, update_id, date=date, blocks=blocks)
+
+
+def poll(at: int) -> Operation:
+    return lambda state: set_last_poll(state, at)
 
 
 def part(key: int, network: Network, value: PostedPart) -> Operation:
@@ -58,7 +79,14 @@ def report(key: int, network: Network, text: str) -> Operation:
 
 
 OPERATION: st.SearchStrategy[Operation] = st.one_of(
-    st.builds(add, KEY, st.integers(0, 50)),
+    st.builds(
+        add,
+        KEY,
+        st.integers(0, 50),
+        st.none() | st.integers(0, 10**10),
+        st.none() | st.lists(BLOCK, max_size=3),
+    ),
+    st.builds(poll, st.integers(0, 10**10)),
     st.builds(part, KEY, NETWORK, st.builds(PostedPart, TEXT, st.none() | TEXT)),
     st.builds(status, KEY, NETWORK, st.sampled_from(["pending", "done", "given_up"])),
     st.builds(failure, KEY, NETWORK, st.integers(0, 10**10)),

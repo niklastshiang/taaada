@@ -96,7 +96,9 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
 - [x] A spec for `rollout` (the wheel on a release, the role in `infra`, the service), approved
   by the owner, before any of it is built; then its tasks here. SPEC-rollout.md, approved
   2026-12-11.
-- [ ] **relay-10: Posts and the last poll in the state** (S): the blocks and date of every
+- [x] **relay-10: Posts and the last poll in the state** (S): done 2026-12-11, test-first;
+  state version 2, a version-1 post gets its blocks when Telegram delivers it again.
+  Was: the blocks and date of every
   unfinished post, so a restart works without Telegram's copy; the time of the last answered
   poll, and one report when it is more than 24 hours old (SPEC-relay 8, 9). The state's
   version goes to 2; a version-1 file is read as before (no blocks: such posts come from

@@ -11,7 +11,16 @@ from taaada.relay.bluesky import BlueskyPart
 from taaada.relay.bluesky_api import BlueskyError, Ref, record_key
 from taaada.relay.loop import Relay
 from taaada.relay.mastodon_api import MastodonError, idempotency_key
-from taaada.relay.state import PostedPart, State, add_post, load, record_part, save
+from taaada.relay.state import (
+    PostedPart,
+    State,
+    add_post,
+    load,
+    record_part,
+    save,
+    set_last_poll,
+)
+from taaada.split import Block, Run
 from taaada.telegram import TelegramError
 
 CHANNEL = -1001
@@ -755,3 +764,154 @@ def test_a_bluesky_thread_resumed_from_a_part_without_cid_uses_an_empty_cid(
     _, _, _, root, parent = r.bluesky.posted[0]
     assert root == Ref("at://did/x/first", "")
     assert parent == Ref("at://did/x/first", "")
+
+
+# --- the state keeps the post (relay-10)
+
+
+def seeded(r: Rig, *, blocks: bool, last_poll: int | None = None) -> Relay:
+    """A state file with post 5 (update 10) unfinished, then a restart on it."""
+    state = (
+        add_post(State(), 5, 10, date=DATE, blocks=(Block("paragraph", (Run("kept"),)),))
+        if blocks
+        else add_post(State(), 5, 10)
+    )
+    save(r.path, set_last_poll(state, last_poll) if last_poll is not None else state)
+    return restart(r.path, r.clock, r.telegram, r.mastodon, r.bluesky, r.logs)
+
+
+def test_a_read_post_is_stored_with_its_blocks_and_date(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.mastodon.always = down()
+    r.telegram.updates = [channel_post(10, 5, "hello")]
+    r.relay.step()
+    post = r.state().posts[5]
+    assert post.date == DATE
+    assert post.blocks == (Block("paragraph", (Run("hello"),)),)
+
+
+def test_after_a_restart_an_unfinished_post_is_relayed_without_telegram(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    relay = seeded(r, blocks=True)
+    relay.step()
+    assert r.mastodon.posted == [("kept", None, idempotency_key(CHANNEL, 5, 0))]
+    assert [p[0].text for p in r.bluesky.posted] == ["kept"]
+    assert r.bluesky.posted[0][1] == "2023-11-14T22:13:20Z"
+    assert load(r.path).posts == {} and load(r.path).offset == 11
+
+
+def test_a_post_from_a_version_1_file_waits_for_telegram(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    relay = seeded(r, blocks=False)
+    relay.step()
+    assert r.mastodon.posted == [] and r.bluesky.posted == []
+    assert 5 in load(r.path).posts
+    r.telegram.updates = [channel_post(10, 5, "again")]
+    relay.step()
+    assert [p[0] for p in r.mastodon.posted] == ["again"]
+    assert load(r.path).posts == {}
+
+
+def test_a_report_after_a_restart_names_the_stored_post(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    relay = seeded(r, blocks=True)
+    r.mastodon.always = refused()
+    relay.step()
+    [(_, html)] = r.telegram.sent
+    assert html.startswith('Mastodon: the post "kept" refused')
+
+
+# --- the last poll and the pause report
+
+
+def test_last_poll_is_written_after_an_answered_poll(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.relay.step()
+    assert r.state().last_poll == 1_000_000
+    r.clock.now = 1_000_123.9
+    r.relay.step()
+    assert r.state().last_poll == 1_000_123
+
+
+def test_last_poll_is_not_written_after_a_failed_poll(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.relay.step()
+    r.clock.now = 2_000_000.0
+    r.telegram.poll_errors = [TelegramError("Telegram answered 502")]
+    r.relay.step()
+    assert r.state().last_poll == 1_000_000
+
+
+def test_last_poll_survives_the_offset_moving(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.telegram.updates = [channel_post(10, 5, "hi")]
+    r.relay.step()
+    assert r.state().offset == 11 and r.state().last_poll == 1_000_000
+
+
+DAY = 24 * 3600
+
+
+def paused(tmp_path: Path, ago: int | None) -> Rig:
+    r = rig(tmp_path)
+    if ago is not None:
+        save(r.path, set_last_poll(State(), 1_700_000_000))
+        r.clock.now = float(1_700_000_000 + ago)
+        r.relay = restart(r.path, r.clock, r.telegram, r.mastodon, r.bluesky, r.logs)
+    return r
+
+
+def test_a_pause_of_more_than_24_hours_is_reported_once(tmp_path: Path) -> None:
+    r = paused(tmp_path, DAY + 1)
+    r.steps(3)
+    assert r.telegram.sent == [
+        (
+            OWNER,
+            "The relay was paused since 2023-11-14 22:13 UTC for more than 24 hours: "
+            "posts of that time may be missing and it cannot know which.",
+        )
+    ]
+
+
+def test_a_pause_of_exactly_24_hours_is_not_reported(tmp_path: Path) -> None:
+    r = paused(tmp_path, DAY)
+    r.steps(2)
+    assert r.telegram.sent == []
+
+
+def test_a_shorter_pause_is_not_reported(tmp_path: Path) -> None:
+    r = paused(tmp_path, 3600)
+    r.steps(2)
+    assert r.telegram.sent == []
+
+
+def test_a_fresh_state_has_no_pause_to_report(tmp_path: Path) -> None:
+    r = paused(tmp_path, None)
+    r.steps(2)
+    assert r.telegram.sent == []
+
+
+def test_the_pause_report_waits_for_the_first_answered_poll(tmp_path: Path) -> None:
+    r = paused(tmp_path, 3 * DAY)
+    r.telegram.poll_errors = [TelegramError("Telegram answered 502")]
+    r.relay.step()
+    assert r.telegram.sent == []
+    r.relay.step()
+    assert len(r.telegram.sent) == 1
+
+
+def test_a_pause_report_that_cannot_be_sent_is_logged_and_not_repeated(tmp_path: Path) -> None:
+    r = paused(tmp_path, 3 * DAY)
+    r.telegram.send_fails = True
+    r.steps(2)
+    assert any("pause report not sent" in line for line in r.logs)
+    r.telegram.send_fails = False
+    r.steps(2)
+    assert r.telegram.sent == []
+
+
+def test_the_pause_report_is_escaped_and_holds_no_token(tmp_path: Path) -> None:
+    r = paused(tmp_path, 3 * DAY)
+    r.relay.step()
+    [(_, html)] = r.telegram.sent
+    assert TOKEN not in html and "<" not in html and "&" not in html

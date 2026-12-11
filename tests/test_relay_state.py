@@ -28,8 +28,10 @@ from taaada.relay.state import (
     record_part,
     record_report,
     save,
+    set_last_poll,
     to_json,
 )
+from taaada.split import Block, Run, Style
 
 
 def full_state() -> State:
@@ -58,11 +60,14 @@ def test_json_shape() -> None:
     s = add_post(State(offset=3), 100, 3)
     s = record_part(s, 100, "bluesky", PostedPart("at://x/1", "c"))
     assert json.loads(to_json(s)) == {
-        "version": 1,
+        "version": 2,
         "offset": 3,
+        "last_poll": None,
         "posts": {
             "100": {
                 "update_id": 3,
+                "date": None,
+                "blocks": None,
                 "mastodon": {
                     "status": "pending",
                     "parts": [],
@@ -194,6 +199,7 @@ def test_advance_never_lowers_offset() -> None:
         "not json",
         "[]",
         "{}",
+        '{"version": 3, "offset": 0, "posts": {}}',
         '{"version": 2, "offset": 0, "posts": {}}',
         '{"version": true, "offset": 0, "posts": {}}',
         '{"version": 1, "offset": "0", "posts": {}}',
@@ -292,9 +298,10 @@ def test_the_file_text_is_indented_sorted_and_ends_with_a_newline() -> None:
     text = to_json(s)
     assert text.endswith("}\n")
     lines = text.splitlines()
-    assert lines[1] == '  "offset": 3,'
-    assert lines[2] == '  "posts": {'
-    assert lines[3] == '    "100": {'  # keys sort as text
+    assert lines[1] == '  "last_poll": null,'
+    assert lines[2] == '  "offset": 3,'
+    assert lines[3] == '  "posts": {'
+    assert lines[4] == '    "100": {'  # keys sort as text
     assert text.index('"bluesky"') < text.index('"mastodon"')
     assert text.index('"first_failure"') < text.index('"last_report"') < text.index('"parts"')
     assert text.index('"posts"') < text.index('"version"')
@@ -305,7 +312,7 @@ def test_the_file_text_is_indented_sorted_and_ends_with_a_newline() -> None:
     [
         (lambda d: d.pop("version"), r"^file: missing 'version'$"),
         (lambda d: d.update(version="1"), r"^file: 'version' has the wrong type$"),
-        (lambda d: d.update(version=2), r"^file: unknown version$"),
+        (lambda d: d.update(version=3), r"^file: unknown version$"),
         (lambda d: d.pop("posts"), r"^file: missing 'posts'$"),
         (lambda d: d.update(posts=[]), r"^file: 'posts' has the wrong type$"),
         (lambda d: d.pop("offset"), r"^file: missing 'offset'$"),
@@ -399,3 +406,218 @@ def test_a_failed_save_raises_the_original_error_even_if_the_temp_file_is_gone(
     monkeypatch.setattr(os, "replace", crash)
     with pytest.raises(OSError, match="power cut"):
         save(path, State())
+
+
+# --- version 2: blocks, date and the last poll
+
+BLOCKS = (
+    Block(
+        "paragraph",
+        (
+            Run("plain "),
+            Run("both", frozenset({Style.ITALIC, Style.BOLD}), link="https://example.org/"),
+            Run("#tag", tag=True),
+        ),
+    ),
+    Block("preformatted", (Run("x = 1", frozenset({Style.CODE})),), language="python"),
+    Block("quote", (Run("q"),)),
+)
+
+
+def stored_post() -> dict[str, Any]:
+    return {
+        "update_id": 3,
+        "date": 1_700_000_000,
+        "blocks": [
+            {
+                "kind": "paragraph",
+                "language": None,
+                "runs": [
+                    {"text": "plain ", "styles": [], "link": None, "tag": False},
+                    {
+                        "text": "both",
+                        "styles": ["bold", "italic"],
+                        "link": "https://example.org/",
+                        "tag": False,
+                    },
+                    {"text": "#tag", "styles": [], "link": None, "tag": True},
+                ],
+            },
+            {
+                "kind": "preformatted",
+                "language": "python",
+                "runs": [{"text": "x = 1", "styles": ["code"], "link": None, "tag": False}],
+            },
+            {
+                "kind": "quote",
+                "language": None,
+                "runs": [{"text": "q", "styles": [], "link": None, "tag": False}],
+            },
+        ],
+    }
+
+
+def with_blocks() -> State:
+    s = add_post(State(offset=3), 100, 3, date=1_700_000_000, blocks=BLOCKS)
+    return set_last_poll(s, 1_700_000_500)
+
+
+def test_a_version_2_state_with_blocks_round_trips(tmp_path: Path) -> None:
+    s = with_blocks()
+    assert from_json(to_json(s)) == s
+    path = tmp_path / "state.json"
+    save(path, s)
+    assert load(path) == s
+    assert load(path).posts[100].blocks == BLOCKS
+
+
+def test_the_json_of_a_stored_post_and_the_last_poll() -> None:
+    document = json.loads(to_json(with_blocks()))
+    assert document["version"] == 2
+    assert document["last_poll"] == 1_700_000_500
+    stored = document["posts"]["100"]
+    assert {k: stored[k] for k in ("update_id", "date", "blocks")} == stored_post()
+
+
+def test_the_styles_of_a_run_are_written_sorted() -> None:
+    run = Run("x", frozenset(Style))
+    s = add_post(State(), 1, 1, date=1, blocks=(Block("paragraph", (run,)),))
+    styles = json.loads(to_json(s))["posts"]["1"]["blocks"][0]["runs"][0]["styles"]
+    assert styles == sorted(styles) == ["bold", "code", "italic", "strikethrough", "underline"]
+
+
+def test_a_version_1_file_still_loads_without_blocks() -> None:
+    text = json.dumps(
+        {
+            "version": 1,
+            "offset": 4,
+            "posts": {
+                "9": {
+                    "update_id": 4,
+                    "mastodon": {
+                        "status": "pending",
+                        "parts": [{"ref": "m", "cid": None}],
+                        "first_failure": None,
+                        "last_report": None,
+                    },
+                    "bluesky": {
+                        "status": "done",
+                        "parts": [],
+                        "first_failure": 5,
+                        "last_report": "failed",
+                    },
+                }
+            },
+        }
+    )
+    loaded = from_json(text)
+    assert loaded.last_poll is None
+    assert loaded.offset == 4
+    post = loaded.posts[9]
+    assert post.blocks is None and post.date is None
+    assert post.mastodon.parts == (PostedPart("m"),)
+    assert post.bluesky.status == "done"
+    assert json.loads(to_json(loaded))["version"] == 2
+
+
+def test_add_post_without_blocks_is_for_skips() -> None:
+    post = add_post(State(), 1, 1).posts[1]
+    assert post.blocks is None and post.date is None
+
+
+def test_set_last_poll_changes_only_the_time() -> None:
+    s = with_blocks()
+    t = set_last_poll(s, 5)
+    assert t.last_poll == 5
+    assert t.offset == s.offset and t.posts == s.posts
+    assert s.last_poll == 1_700_000_500
+
+
+def test_advance_keeps_the_last_poll() -> None:
+    s = add_post(State(), 1, 1)
+    s = mark(mark(set_last_poll(s, 77), 1, "mastodon", "done"), 1, "bluesky", "done")
+    assert advance(s).last_poll == 77
+
+
+def test_add_post_fills_the_blocks_of_a_post_that_has_none() -> None:
+    s = add_post(State(), 1, 1)
+    s = add_post(s, 1, 1, date=5, blocks=BLOCKS)
+    assert s.posts[1].blocks == BLOCKS and s.posts[1].date == 5
+    again = add_post(s, 1, 1, date=6, blocks=(Block("quote", (Run("other"),)),))
+    assert again == s
+
+
+def valid_v2() -> Any:
+    return json.loads(to_json(with_blocks()))
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d.pop("last_poll"), r"^file: missing 'last_poll'$"),
+        (lambda d: d.update(last_poll="x"), r"^file: 'last_poll' has the wrong type$"),
+        (lambda d: d["posts"]["100"].pop("blocks"), r"^post 100: missing 'blocks'$"),
+        (lambda d: d["posts"]["100"].pop("date"), r"^post 100: missing 'date'$"),
+        (lambda d: d["posts"]["100"].update(date="1"), r"^post 100: 'date' has the wrong type$"),
+        (lambda d: d["posts"]["100"].update(blocks={}), r"^post 100: 'blocks' has the wrong type$"),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0].update(kind="list"),
+            r"^post 100, block 0: unknown kind$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][1].update(kind=1),
+            r"^post 100, block 1: 'kind' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][1].pop("language"),
+            r"^post 100, block 1: missing 'language'$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][1].update(language=3),
+            r"^post 100, block 1: 'language' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0].update(runs="x"),
+            r"^post 100, block 0: 'runs' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"].append(5),
+            r"^post 100, block 3: missing 'kind'$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0]["runs"][1].update(styles=["bold", "blink"]),
+            r"^post 100, block 0, run 1: unknown style$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0]["runs"][1].update(styles=[3]),
+            r"^post 100, block 0, run 1: unknown style$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0]["runs"][1].update(styles="bold"),
+            r"^post 100, block 0, run 1: 'styles' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0]["runs"][0].update(text=1),
+            r"^post 100, block 0, run 0: 'text' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0]["runs"][0].update(link=1),
+            r"^post 100, block 0, run 0: 'link' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0]["runs"][0].update(tag=1),
+            r"^post 100, block 0, run 0: 'tag' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"]["blocks"][0]["runs"][2].pop("tag"),
+            r"^post 100, block 0, run 2: missing 'tag'$",
+        ),
+    ],
+)
+def test_malformed_blocks_are_rejected_with_the_place(
+    mutate: Callable[[Any], object], message: str
+) -> None:
+    data = valid_v2()
+    mutate(data)
+    with pytest.raises(StateError, match=message):
+        from_json(json.dumps(data))

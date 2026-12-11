@@ -1,9 +1,11 @@
 """The relay loop: channel posts from Telegram to Mastodon and Bluesky, a thread per post.
 
 Everything outside is injected (the three clients, the clock, sleep, the state path, a log
-function), so a test runs with stand-ins and a clock it controls. The loop keeps the posts it has
-read in memory; Telegram re-delivers an update until its offset has passed it, which is how a
-post that was not finished comes back after a restart."""
+function), so a test runs with stand-ins and a clock it controls. The state keeps the blocks and
+date of
+every unfinished post, so a restart goes on without Telegram's copy; only a post from a
+version-1 state file (no blocks) waits for Telegram to deliver it again, which it does until the
+offset has passed it."""
 
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -14,10 +16,11 @@ from taaada.relay.bluesky import BlueskyPart, bluesky_parts
 from taaada.relay.bluesky_api import BlueskyError, Ref, record_key
 from taaada.relay.mastodon import mastodon_parts
 from taaada.relay.mastodon_api import MastodonError, idempotency_key
-from taaada.relay.read import Post, Skip, read
+from taaada.relay.read import Skip, read
 from taaada.relay.state import (
     NETWORKS,
     Network,
+    Post,
     PostedPart,
     State,
     add_post,
@@ -28,7 +31,9 @@ from taaada.relay.state import (
     record_part,
     record_report,
     save,
+    set_last_poll,
 )
+from taaada.split import Block
 from taaada.telegram import TelegramError, escape
 
 POLL_SECONDS = 50
@@ -40,6 +45,8 @@ PAUSE = 5.0
 FIRST_WAIT = 60.0
 LONGEST_WAIT = 3600.0
 GIVE_UP_AFTER = 24 * 3600
+PAUSE_REPORT_AFTER = 24 * 3600
+"""A last poll older than this (seconds) at the first poll after a start is reported."""
 """Seconds of failing after which a post is given up on a network."""
 
 EXCERPT = 60
@@ -112,7 +119,7 @@ class Relay:
         self._sleep = sleep
         self._log = log
         self._state = load(state_path)
-        self._known: dict[int, Post] = {}
+        self._pause_checked = False
         self._max_characters: int | None = None
         self._due: dict[tuple[int, Network], float] = {}
         self._attempts: dict[tuple[int, Network], int] = {}
@@ -138,11 +145,32 @@ class Relay:
             self._log(f"poll failed: {error}")
             updates = []
             waiting = True
+        else:
+            self._answered()
         for update in updates:
             self._take(update)
         self._work()
         if waiting or self._state.posts:
             self._sleep(PAUSE)
+
+    def _answered(self) -> None:
+        """Note the poll Telegram answered; at the first one after a start, report a long pause."""
+        now = int(self._now())
+        previous = self._state.last_poll
+        self._commit(set_last_poll(self._state, now))
+        if self._pause_checked:
+            return
+        self._pause_checked = True
+        if previous is not None and now - previous > PAUSE_REPORT_AFTER:
+            since = datetime.fromtimestamp(previous, UTC).strftime("%Y-%m-%d %H:%M UTC")
+            html = escape(
+                f"The relay was paused since {since} for more than 24 hours: "
+                "posts of that time may be missing and it cannot know which."
+            )
+            try:
+                self._telegram.send_message(self._owner_id, html)
+            except TelegramError as error:
+                self._log(f"pause report not sent: {error}")
 
     def _commit(self, state: State) -> None:
         self._state = state
@@ -162,8 +190,11 @@ class Relay:
             self._commit(state)
             self._log(f"skipped update_id={update_id}: {result.reason.value}")
             return
-        self._known[result.message_id] = result
-        self._commit(add_post(self._state, result.message_id, update_id))
+        self._commit(
+            add_post(
+                self._state, result.message_id, update_id, date=result.date, blocks=result.blocks
+            )
+        )
 
     def _work(self) -> None:
         order = sorted(self._state.posts, key=lambda key: self._state.posts[key].update_id)
@@ -171,7 +202,6 @@ class Relay:
             for network in NETWORKS:
                 self._relay(message_id, network)
             self._commit(advance(self._state))
-        self._known = {key: post for key, post in self._known.items() if key in self._state.posts}
 
     def _ready(self, message_id: int, network: Network) -> bool:
         """Whether the post is waiting on the network, is read, is due, and no earlier post
@@ -179,7 +209,7 @@ class Relay:
         post = self._state.posts.get(message_id)
         if post is None or post.progress(network).status != "pending":
             return False
-        if message_id not in self._known or self._due.get((message_id, network), 0) > self._now():
+        if post.blocks is None or self._due.get((message_id, network), 0) > self._now():
             return False
         return not any(
             other.update_id < post.update_id and other.progress(network).status == "pending"
@@ -191,12 +221,12 @@ class Relay:
     def _relay(self, message_id: int, network: Network) -> None:
         if not self._ready(message_id, network):
             return
-        post = self._known[message_id]
+        post = self._state.posts[message_id]
         try:
             if network == "mastodon":
-                self._send_mastodon(post)
+                self._send_mastodon(message_id, post)
             else:
-                self._send_bluesky(post)
+                self._send_bluesky(message_id, post)
         except _NoRoom as error:
             self._give_up(message_id, network, "refused", f"no room: {error}")
         except (MastodonError, BlueskyError) as error:
@@ -206,39 +236,40 @@ class Relay:
             count = len(self._state.posts[message_id].progress(network).parts)
             self._log(f"relayed message_id={message_id} network={network} parts={count}")
 
-    def _parted(self, post: Post) -> list[str]:
+    def _parted(self, blocks: Sequence[Block]) -> list[str]:
         if self._max_characters is None:
             self._max_characters = self._mastodon.max_characters()
         try:
-            return mastodon_parts(post.blocks, self._max_characters)
+            return mastodon_parts(blocks, self._max_characters)
         except ValueError as error:
             raise _NoRoom(str(error)) from None
 
-    def _send_mastodon(self, post: Post) -> None:
-        texts = self._parted(post)
-        for index in range(len(self._parts(post.message_id, "mastodon")), len(texts)):
-            parts = self._parts(post.message_id, "mastodon")
+    def _send_mastodon(self, message_id: int, post: Post) -> None:
+        texts = self._parted(post.blocks or ())
+        for index in range(len(self._parts(message_id, "mastodon")), len(texts)):
+            parts = self._parts(message_id, "mastodon")
             reply_to = parts[-1].ref if parts else None
             status = self._mastodon.post(
-                texts[index], reply_to, idempotency_key(self._channel, post.message_id, index)
+                texts[index], reply_to, idempotency_key(self._channel, message_id, index)
             )
-            self._recorded(post.message_id, "mastodon", PostedPart(status))
+            self._recorded(message_id, "mastodon", PostedPart(status))
 
-    def _send_bluesky(self, post: Post) -> None:
+    def _send_bluesky(self, message_id: int, post: Post) -> None:
+        date = post.date or 0
         try:
-            texts = bluesky_parts(post.blocks)
+            texts = bluesky_parts(post.blocks or ())
         except ValueError as error:
             raise _NoRoom(str(error)) from None
-        created_at = datetime.fromtimestamp(post.date, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for index in range(len(self._parts(post.message_id, "bluesky")), len(texts)):
-            parts = self._parts(post.message_id, "bluesky")
-            rkey = record_key(post.date, post.message_id, index)
+        created_at = datetime.fromtimestamp(date, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for index in range(len(self._parts(message_id, "bluesky")), len(texts)):
+            parts = self._parts(message_id, "bluesky")
+            rkey = record_key(date, message_id, index)
             ref = self._bluesky.find(rkey)
             if ref is None:
                 root = Ref(parts[0].ref, parts[0].cid or "") if parts else None
                 parent = Ref(parts[-1].ref, parts[-1].cid or "") if parts else None
                 ref = self._bluesky.post(texts[index], created_at, rkey, root, parent)
-            self._recorded(post.message_id, "bluesky", PostedPart(ref.uri, ref.cid))
+            self._recorded(message_id, "bluesky", PostedPart(ref.uri, ref.cid))
 
     def _parts(self, message_id: int, network: Network) -> tuple[PostedPart, ...]:
         return self._state.posts[message_id].progress(network).parts
@@ -290,7 +321,8 @@ class Relay:
         only logged."""
         if self._state.posts[message_id].progress(network).last_report == kind:
             return
-        text = " ".join(" ".join(block.text for block in self._known[message_id].blocks).split())
+        blocks = self._state.posts[message_id].blocks or ()
+        text = " ".join(" ".join(block.text for block in blocks).split())
         html = escape(
             f'{NAMES[network]}: the post "{text[:EXCERPT]}" {phrase}: {str(why)[:REASON]}'
         )
