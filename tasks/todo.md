@@ -240,6 +240,18 @@ checkpoint. Sizes: S is one or two files, M three to five.
     release notes and the catcher in its `CLAUDE.md`.
   - Verify: the next real release of saeksiboii appears in the public channel.
   - Depends on: announce-release-11; the owner's yes for saeksiboii.
+- [ ] **announce-release-13: Tiggidy Taggidy announces** (S): asked for by the owner on
+  2026-12-11, from release 6 on. Its tags begin with `v` from release 6 (`v6`; releases 1 to 5
+  were tagged `1` to `5` and are not announced), and it is announced under the name "Tiggidy
+  Taggidy" (owner). Environment `announce` made on 2026-12-11 as in Stickler: tags `v*`, no
+  admin bypass, the public bot's token and `@tshia_ng`. In place 2026-12-11: Tiggidy Taggidy
+  `a480dac` on `main` (`announce.yml` pinned to `5091e98`, the rules in its `CLAUDE.md` and
+  release checklist); waiting for release 6. Its branch `release-6` takes `main` before `v6`.
+  - Acceptance: `announce.yml` pinned to release 2 (`5091e98`) on Tiggidy Taggidy's `main`
+    before release 6 is tagged; the rules for release notes and the catcher in its `CLAUDE.md`
+    and its release checklist.
+  - Verify: release 6 appears in the public channel on its own.
+  - Depends on: release 2 of Taaada; the owner's yes (2026-12-11).
 
 ### Checkpoint: version 1
 
