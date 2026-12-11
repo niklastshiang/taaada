@@ -113,7 +113,9 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
   `786780e` pin it): the first that carries the wheel; also the announcement of only
   the title and the first paragraph. Catcher and first paragraph settled with the owner; then
   Stickler and saeksiboii pin it.
-- [ ] **rollout-2: The role `taaada` in `infra`** (M): its spec there first (a section that
+- [x] **rollout-2: The role `taaada` in `infra`** (M): its spec there first (a section that
   points here), then the role with the machine test of SPEC-rollout's *Success criteria*.
+  - Done 2026-12-11: infra 9400f87 (spec) and 0055c38 (role, machine test green;
+    `systemd-analyze security` 1.7 OK). How to turn it on: infra `docs/runbook.md`, section 12.
 - [ ] **rollout-3: Turning it on** (by hand, the owner): the secrets, the dry run on the
   server, the switch, one real post.
