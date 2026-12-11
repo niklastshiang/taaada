@@ -1,0 +1,49 @@
+# Attaches the wheel to a published release, with the hash-pinned requirements and their sums
+# (SPEC-rollout.md, "The parts" 1). No secret but the automatic token; the one job may write
+# the release's files and nothing else.
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.14" # the same as required-version in pyproject.toml
+      - name: The tag has to be the version in pyproject.toml (principle "Release numbering")
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          if [[ "$TAG" != "$version" ]]; then
+            echo "The tag is '$TAG' but the version in pyproject.toml is '$version'." >&2
+            exit 1
+          fi
+      - name: Build the wheel and write the sums
+        run: |
+          set -euo pipefail
+          uv build --wheel
+          cp requirements.txt dist/requirements.txt
+          cd dist
+          sha256sum *.whl requirements.txt > SHA256SUMS
+      - name: Attach the three files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist/*.whl dist/requirements.txt dist/SHA256SUMS --clobber

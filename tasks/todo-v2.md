@@ -101,7 +101,9 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
   poll, and one report when it is more than 24 hours old (SPEC-relay 8, 9). The state's
   version goes to 2; a version-1 file is read as before (no blocks: such posts come from
   Telegram as today).
-- [ ] **rollout-1: The wheel on the release** (S): a workflow on `release: published` that
+- [x] **rollout-1: The wheel on the release** (S): done 2026-12-11 (`release.yml`; the wheel
+  installs from the hashed requirements into a fresh Python 3.14 venv).
+  Was: a workflow on `release: published` that
   builds the wheel and attaches it, `requirements.txt` and `SHA256SUMS`; a test of the
   workflow file.
 - [ ] **Release 2** of Taaada: the first that carries the wheel; also the announcement of only

@@ -87,3 +87,94 @@ def test_no_script_interpolates_an_expression() -> None:
             if following.strip() and len(following) - len(following.lstrip()) <= indent + 1:
                 break
             assert "${{" not in following, following
+
+
+RELEASE = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+
+
+def run_texts(text: str) -> list[str]:
+    """Every `run:` (its line and the block under it) of a workflow text."""
+    lines = text.splitlines()
+    found: list[str] = []
+    for index, line in enumerate(lines):
+        match = re.match(r"^(\s*)(?:- )?run:", line)
+        if not match:
+            continue
+        indent = len(match.group(1))
+        block = [line]
+        for following in lines[index + 1 :]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent + 1:
+                break
+            block.append(following)
+        found.append("\n".join(block))
+    return found
+
+
+def test_release_runs_only_when_a_release_is_published() -> None:
+    assert re.search(r"^on:\n  release:\n    types: \[published\]\n(?!  )", RELEASE, flags=re.M)
+    assert "pull_request_target" not in RELEASE
+
+
+def test_release_has_no_permissions_but_contents_write_on_its_one_job() -> None:
+    assert re.search(r"^permissions: \{\}$", RELEASE, flags=re.MULTILINE)
+    _, _, body = RELEASE.partition("\njobs:\n")
+    assert re.findall(r"^  ([A-Za-z0-9_-]+):$", body, flags=re.MULTILINE) == ["release"]
+    assert re.findall(r"^\s+permissions:\n((?:      .*\n)+)", body, flags=re.MULTILINE) == [
+        "      contents: write\n"
+    ]
+
+
+def test_release_uses_no_secret_but_the_automatic_token() -> None:
+    assert "secrets." not in RELEASE
+    assert RELEASE.count("github.token") == 1
+
+
+def test_release_pins_every_action_by_a_full_sha_and_runs_on_the_checks_runner() -> None:
+    uses = re.findall(r"^\s*(?:- )?uses:\s*(\S+)", RELEASE, flags=re.MULTILINE)
+    assert uses
+    for reference in uses:
+        assert re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9-]+@[0-9a-f]{40}", reference), reference
+    check = (ROOT / ".github" / "workflows" / "check.yml").read_text(encoding="utf-8")
+    runner = re.search(r"^    runs-on: (\S+)$", check, flags=re.MULTILINE)
+    assert runner
+    assert f"    runs-on: {runner.group(1)}\n" in RELEASE
+
+
+def test_release_uploads_the_wheel_requirements_and_sums() -> None:
+    uploads = [text for text in run_texts(RELEASE) if "gh release upload" in text]
+    assert len(uploads) == 1
+    upload = uploads[0]
+    assert '"$TAG"' in upload
+    assert "dist/*.whl" in upload
+    assert "requirements.txt" in upload
+    assert "SHA256SUMS" in upload
+    assert "--clobber" in upload
+
+
+def test_release_writes_sums_of_the_wheel_and_requirements_with_relative_names() -> None:
+    sums = [text for text in run_texts(RELEASE) if "sha256sum" in text]
+    assert len(sums) == 1
+    assert "cd dist" in sums[0]
+    assert "*.whl" in sums[0]
+    assert "requirements.txt" in sums[0]
+    assert "> SHA256SUMS" in sums[0]
+
+
+def test_release_checks_out_the_tag_without_keeping_credentials() -> None:
+    assert "ref: ${{ github.event.release.tag_name }}" in RELEASE
+    assert "persist-credentials: false" in RELEASE
+
+
+def test_release_passes_the_tag_through_env_and_no_script_interpolates() -> None:
+    assert "TAG: ${{ github.event.release.tag_name }}" in RELEASE
+    assert "GH_TOKEN: ${{ github.token }}" in RELEASE
+    assert run_texts(RELEASE)
+    for text in run_texts(RELEASE):
+        assert "${{" not in text, text
+
+
+def test_release_installs_the_uv_that_pyproject_requires() -> None:
+    required = re.search(r'required-version = "==([0-9.]+)"', (ROOT / "pyproject.toml").read_text())
+    assert required
+    assert f'version: "{required.group(1)}"' in RELEASE
+    assert "uv build --wheel" in RELEASE
