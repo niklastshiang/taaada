@@ -117,5 +117,9 @@ three to five. The code lives in `src/taaada/relay/`, tests in `tests/test_relay
   points here), then the role with the machine test of SPEC-rollout's *Success criteria*.
   - Done 2026-12-11: infra 9400f87 (spec) and 0055c38 (role, machine test green;
     `systemd-analyze security` 1.7 OK). How to turn it on: infra `docs/runbook.md`, section 12.
-- [ ] **rollout-3: Turning it on** (by hand, the owner): the secrets, the dry run on the
-  server, the switch, one real post.
+- [x] **rollout-3: Turning it on** (by hand, the owner): the secrets, the dry run on the
+  server, the switch, one real post. Done 2026-12-11: the dry run on the server showed the
+  owner's post (message 4) as one part for each network, Bluesky with 7 tag facets and 1 link
+  facet; with `taaada_enabled: true` the relay posted it to
+  [Mastodon](https://mastodon.social/@niklastshiang/117767929944379430) and
+  [Bluesky](https://bsky.app/profile/niklastshiang.bsky.social/post/3n4fiefn74226), 8 facets.
