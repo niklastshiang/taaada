@@ -656,7 +656,7 @@ wheels = [
 
 [[package]]
 name = "taaada"
-version = "1"
+version = "2"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

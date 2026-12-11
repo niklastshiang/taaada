@@ -47,6 +47,32 @@
           "cache_write": 2090754
         }
       }
+    },
+    "2026-12-11": {
+      "active_minutes": 57,
+      "models": {
+        "claude-haiku-5-5": {
+          "responses": 6,
+          "input": 12,
+          "output": 3604,
+          "cache_read": 183267,
+          "cache_write": 41434
+        },
+        "claude-opus-5-5": {
+          "responses": 104,
+          "input": 248,
+          "output": 73423,
+          "cache_read": 19460074,
+          "cache_write": 231695
+        },
+        "claude-sonnet-5-5": {
+          "responses": 81,
+          "input": 170,
+          "output": 69282,
+          "cache_read": 5637734,
+          "cache_write": 290708
+        }
+      }
     }
   }
 }

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  Latest: <a href="https://github.com/niklastshiang/taaada/releases/tag/1">Release 1: Releases post themselves to Telegram</a>
+  Latest: <a href="https://github.com/niklastshiang/taaada/releases/tag/2">Release 2: Write once, post thrice</a>
 </p>
 
 <p align="center">
@@ -37,7 +37,8 @@
 ## `> WHAT IS THIS`
 
 **Taaada** is for one person: its owner. A public Telegram channel is to be the only place where
-he writes. Taaada has two jobs. Announcing works; relaying does not exist yet.
+he writes. Taaada has two jobs. Announcing works; relaying is built and tried on a test channel,
+and runs on the server next.
 
 - **Relaying.** What he writes by hand in the channel also appears on his Mastodon and Bluesky
   accounts. A long text becomes a thread, not a cut-off post with a link.
@@ -72,12 +73,19 @@ Taaada talks to the three services with plain HTTP calls and no library per serv
 
 ## `> STATUS`
 
-**Release 1: announcing works.** A project of the owner calls Taaada's reusable workflow when it
-publishes a release, and the release notes appear in the Telegram channel: GitHub's Markdown
-rendered as Telegram HTML, in at most three messages, the first with sound. It was tested in a
-scratch repository: a published release and a run started by hand both posted to a private
-test channel, and a run from a branch was refused the token. Relaying to Mastodon and Bluesky
-does not exist yet.
+**Release 2: relaying is built.** `taaada relay` reads the channel by long polling and posts
+each new post to Mastodon and Bluesky: a long post becomes a thread with `(1/3)` at the end of
+each part, a hidden link stays hidden on Bluesky and is written out on Mastodon, hashtags work
+on both. Forwards, edits and the bot's own posts are not relayed. When a network fails, it tries
+again for a day and tells the owner in a private message. `taaada relay --dry-run` shows what it
+would post and posts nothing; on a test channel its parts were approved by the owner. It does
+not run on the server yet: that is the role in `infra` (`SPEC-rollout.md`), and each release now
+carries the wheel the role installs.
+
+**Since release 1, announcing works.** A project of the owner calls Taaada's reusable workflow
+when it publishes a release. Since release 2 only the release's title and the first paragraph
+of its notes appear in the channel, linked to the release; the rest stays on the release page.
+Säksiboii's release 5 was the first announced on its own.
 
 The two steps are also commands. `prepare` posts nothing; `send` posts to the channel it is given.
 
@@ -85,6 +93,7 @@ The two steps are also commands. `prepare` posts nothing; `send` posts to the ch
 uv run taaada --help
 uv run taaada announce-release prepare --repository niklastshiang/stickler --tag v17 --project Stickler
 uv run taaada announce-release send --channel <id or @name>   # reads TELEGRAM_BOT_TOKEN from the environment
+uv run taaada relay --dry-run   # reads TELEGRAM_BOT_TOKEN, TELEGRAM_CHANNEL and MASTODON_URL
 ```
 
 A project calls the workflow like this
@@ -109,8 +118,9 @@ jobs:
       TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
 ```
 
-Next: Stickler and saeksiboii call the workflow, pinned to release 1. Version 1 stays unchecked
-below until both have announced a release on their own.
+Next: the relay as a service on the owner's server, then one real post on both networks.
+Stickler and saeksiboii move their workflow pin to release 2. Version 1 stays unchecked until
+Stickler has announced a release on its own as well.
 
 The plan, in four versions ([`SPEC.md`](SPEC.md)):
 
