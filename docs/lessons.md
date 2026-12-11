@@ -1,6 +1,6 @@
 # Lessons
 
-Read through: 8f0dd1f (2026-12-10)
+Read through: 27af606 (2026-12-11)
 
 <!-- Before every release, read the commits since the one named above and look for work that
 was done twice: a fix of a fix, a check that was red for a reason seen before, a correction by
@@ -13,7 +13,8 @@ names nothing of this project is proposed to the owner for `house-rules`. -->
 - **Seen:** 2026-12-10, one hand test after `abe99d9` and `078bd5b` found both limits; reworked in `564bb9a`, `eba2533`
 - **What happened:** The split spec counted UTF-16 units and said nothing of a limit on formatted stretches. Telegram counts code points and keeps only 100 stretches. A hand test on the test channel showed both after split-3 and telegram-1 were built, so split-5 and telegram-4 had to rework `split` and `render`.
 - **Next time:** Put every platform limit that the code counts into a task of its own, tried by hand on the test channel before the module that counts it is briefed.
-- **Became a rule:** not yet.
+- **Seen again:** 2026-12-11, `2447d93`: the dry run on the test channel showed that `getUpdates` without waiting does not always hand over every waiting update (six posts, then one, then one); relay-9 had to poll until nothing new came.
+- **Became a rule:** 2026-12-11, CLAUDE.md ("Platform facts").
 
 ## The review of a cutting rule found the case the spec left out
 
@@ -62,3 +63,23 @@ names nothing of this project is proposed to the owner for `house-rules`. -->
 - **Next time:** A brief for code asks for the failing test run in the report (the test names
   and the error), before the code exists; a report without it goes back.
 - **Became a rule:** 2026-12-10, CLAUDE.md ("Who codes").
+
+## Coding subagents share one work tree badly
+
+- **Seen:** 2026-12-10, relay-7 (its first full check crashed: another agent's mutmut was using `mutants/`); 2026-12-11, rollout-1 (`c8c39cb` could only be committed after relay-10 was done: the commit hook checks the whole tree, and relay-10's half-written code failed ruff)
+- **What happened:** Two subagents worked in the same checkout at once. The mutation run and the commit hook look at the whole tree, so each agent's work in progress broke the other's checks.
+- **Next time:** One coding subagent at a time in this checkout; a second one at the same time gets its own worktree.
+- **Became a rule:** 2026-12-11, CLAUDE.md ("Who codes").
+
+## A brief that skips the mutation gate leaves the tests to be written twice
+
+- **Seen:** 2026-12-10, relay-5 and relay-7 (`b393cdf`, the score fell from 96.7 % to 95.5 %, tests added in `a2d20a0`); 2026-12-11, relay-6, relay-8 and the first paragraph (the score fell to 94.96 %, under the gate, tests added in `371e3cf`)
+- **What happened:** Briefs asked for `scripts/check.sh task` only, so new modules arrived without their mutants killed. Each time a second subagent had to read the code again and write the tests the first one should have written.
+- **Next time:** Every brief for code asks for `scripts/check.sh full` and keeps the mutation score at least where it was.
+- **Became a rule:** 2026-12-11, CLAUDE.md ("Who codes").
+
+## An exact pin on a tool the computer updates by itself blocks every command
+
+- **Seen:** 2026-12-11, `2094807` (Taaada) and `infra` (`6dc7f63`, the second time there after 2026-12-02)
+- **What happened:** Homebrew updated uv to 0.13.14 overnight and the exact `required-version` stopped every `uv run`, including a subagent at work.
+- **Next time:** Settled by the owner on 2026-12-11: uv is a minimum on the computer and exact only in CI (`bac97c0`, ADR 0003). Proposed for `house-rules`: a tool that the computer updates by itself is pinned as a minimum locally.
