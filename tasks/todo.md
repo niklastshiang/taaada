@@ -203,7 +203,7 @@ checkpoint. Sizes: S is one or two files, M three to five.
   rules for release notes in its `CLAUDE.md` and ADR 0006; `house-rules` in claude-obscure
   `076f7cc`. Stickler's environment `announce` allows tags `v*`, no admin bypass, and holds the
   public bot's token and `@tshia_ng`; the bot's only right there is posting (checked with
-  `getChatMember`). Release 18 was published before the workflow existed and was not announced.
+  `getChatMember`). Release 17 was published before the workflow existed and was not announced.
   Stickler's README gets its catcher line with its next release.
   - Acceptance: Stickler has the calling workflow, pinned to the commit of release 1, and the
     environment `announce` with the tag rule for `v*`; started by hand for `v17` it posts to the
