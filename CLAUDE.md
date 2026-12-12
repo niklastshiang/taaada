@@ -1,6 +1,6 @@
 # Taaada
 
-Relays what the owner writes in his Telegram channel to his Mastodon and Bluesky accounts, and announces releases of his projects in that channel. Version 1 is being built: `split`, `telegram` and the two commands of `announce-release` exist and are tested; the workflow and the first real announcement are still to come (tasks/todo.md).
+Relays what the owner writes in his Telegram channel to his Mastodon and Bluesky accounts, and announces releases of his projects in that channel. Where it stands (2026-12-12): version 1 announces releases of saeksiboii; Stickler and Tiggidy Taggidy (from `v6`) wait for their next release (tasks/todo.md). Version 2, the relay, runs on the owner's server since 2026-12-11 (tasks/todo-v2.md). Version 3, `pictures`: intent confirmed, platform trials done, SPEC-pictures.md is a draft waiting for the owner's approval; before the first brief, the owner posts a photo with an `Alt:` line and a GIF from the Telegram app in the test channel (SPEC-pictures.md, *Open*).
 
 Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 
