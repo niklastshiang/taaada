@@ -16,7 +16,7 @@ Approved by the owner on 2026-12-10 ("passt").
 | `announce-release` | A release becomes a message in the channel. Runs in GitHub Actions in the project's repository. | `split`, `telegram` | [SPEC-announce-release.md](SPEC-announce-release.md), version 1, approved 2026-12-10 |
 | `relay` | The owner's channel posts go to Mastodon and Bluesky as text, long ones as a thread. A service with long polling. | `split`, `telegram` | [approved](SPEC-relay.md) (owner, 2026-12-10) |
 | `rollout` | The wheel on a GitHub release, the role in `infra`, the systemd service with its limits. | `relay` | [approved](SPEC-rollout.md) (owner, 2026-12-11) |
-| `pictures` | Relay the pictures of channel posts; settles alternative text and Bluesky's limit of 2,000,000 bytes. | `relay` | [draft](SPEC-pictures.md), not approved yet |
+| `pictures` | Relay the pictures of channel posts; settles alternative text and Bluesky's limit of 2,000,000 bytes. | `relay` | [approved](SPEC-pictures.md) (owner, 2026-12-15) |
 | `announce-blog` | A new blog post on tshia.ng becomes a message in the channel. | `telegram` | not written yet |
 
 Module ids are stable; a task is named by its module and a number within it (`relay-3`).
@@ -136,5 +136,11 @@ on the private test channel before a release, and each module spec lists those c
   channel posts.** So release announcements never reach the relay, and it needs no filter for
   them. (Checked with the default `allowed_updates`; the spec of `relay` checks it once more
   with the settings it will use.)
-- `pictures`: alternative text, which Telegram does not have; a picture over Bluesky's limit.
+- `pictures`: settled (owner, 2026-12-15), for `SPEC-pictures.md`: the alternative text is the
+  last line of the caption when it begins with `Alt:`, in any case, and is cut from the text; a
+  GIF is recognised by `animation` (the Telegram app sends a `document` beside it). Still open,
+  to settle while building: how `uploadVideo` answers a video it has seen before; whether
+  `createRecord` refuses an image over 2,000,000 bytes. Mastodon takes `media_ids` without
+  `status` (tried 2026-12-15 on a scheduled post). A picture over a network's limit goes
+  without the picture, with a report (rule 14).
 - `announce-blog`: how Taaada learns of a new post.

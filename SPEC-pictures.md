@@ -1,4 +1,4 @@
-# Spec: `pictures`, version 3 (draft, not approved)
+# Spec: `pictures`, version 3 (approved by the owner, 2026-12-15)
 
 A channel post with a picture or a GIF appears on Mastodon and Bluesky with the picture, not as
 its caption alone. The owner's decisions it rests on are in
@@ -39,11 +39,14 @@ Alt: Stickler's window with a drum score
    (tried 2026-12-11: a 5000×3500 JPEG of noise became 2560×1792 and 1,135,930 bytes; a PNG
    became a JPEG).
 2. **A GIF** (`animation` in the message): Telegram's MP4 of it, H.264, without sound (tried
-   2026-12-11).
-3. **Nothing else** is a picture: a `document` (a file sent as a file, including a GIF that
-   Telegram left a `document`, as it did for a three-frame GIF of 3 KB sent by a bot), a
-   `video`, a `sticker`, a `video_note`. Such a post is relayed as its caption, as in version 2,
-   and gets no report. Open, 1: what the Telegram app sends for a GIF, which may change this.
+   2026-12-11). From the Telegram app a GIF arrives as `animation` with a `document` beside it
+   that names the same file; the field `animation` decides, and the document beside it is not
+   looked at (tried 2026-12-15).
+3. **Nothing else** is a picture: a `document` without `animation` (a file sent as a file,
+   including a GIF that Telegram left a `document`, as it did for a three-frame GIF of 3 KB
+   sent by a bot), a `video`, a `sticker`, a `video_note`. Such a post is relayed as its caption,
+   as in version 2, and gets no report. A message with `animation` is a GIF even though it has
+   a `document` too (rule 2).
 4. **An album** (`media_group_id`): the message that carries the caption is relayed with its own
    picture, and the owner gets a report that only the first picture went out. The other
    messages of the album are not relayed, as in version 2. An album without any caption is not
@@ -58,7 +61,7 @@ Alt: Stickler's window with a drum score
    there is none. The line, and the blank lines and white space just before it, are cut from
    the caption before the caption becomes blocks, so no part, measure or facet sees them.
    Entities that lie in the cut are dropped; one that reaches into it is shortened to end
-   before it. An `Alt:` line anywhere else is ordinary text. Open, 2.
+   before it. An `Alt:` line anywhere else is ordinary text (owner, 2026-12-15).
 6. **Without the line** the picture goes out without alternative text: no description on
    Mastodon, `alt: ""` on Bluesky (the lexicon requires the field for an image; read
    2026-12-11).
@@ -73,7 +76,7 @@ Alt: Stickler's window with a drum score
 9. **Loading.** The relay asks Telegram for the file (`getFile` with the `file_id`) and loads it
    from `https://api.telegram.org/file/bot<token>/<file_path>`. A bot may load files of at most
    20 MB (Bot API 10.5, read 2026-12-11; the link is valid for at least an hour); a larger one is refused by `getFile`, which counts as *too large for both
-   networks* (rule 12). The file is held in memory, never written to disk, and never put in a
+   networks* (rule 14). The file is held in memory, never written to disk, and never put in a
    log line. This is a new call of the module `telegram` ("load a file" in the capability map),
    with the token kept out of every `str`, `repr` and error, as for `sendMessage`.
 10. **Mastodon.** `POST /api/v2/media` with the file and `description` (the alternative text, if
@@ -81,7 +84,7 @@ Alt: Stickler's window with a drum score
     `GET /api/v1/media/:id` is asked every 2 seconds while it answers 206 (still processing),
     until it answers 200, for at most 2 minutes (Mastodon's docs, read 2026-12-11). The first part's `POST /api/v1/statuses` then carries `media_ids: [id]`; its
     `status` may be left out when the post has no text ("If `media_ids` is provided, this
-    becomes optional", read 2026-12-11). Tried 2026-12-11: a photo came back 200 as
+    becomes optional", read 2026-12-11; tried 2026-12-15, see *Settled*, 3). Tried 2026-12-11: a photo came back 200 as
     `image`, Telegram's MP4 of a GIF 202 as `gifv`, both with their description. The token
     needs the scope `write:media` besides `write:statuses` (the owner's token has it since
     2026-12-11).
@@ -199,16 +202,26 @@ From the intent: videos that are not GIFs, whole albums, resizing or converting 
 alternative text written by an AI, stickers, following later changes of a picture. Also: a
 picture sent as a file (`document`), and a link card on Bluesky for a post with a picture.
 
+## Settled
+
+1. **A GIF from the app** (tried 2026-12-15, the owner's posts in the test channel, read with
+   the test bot; nothing was confirmed). The GIF arrived as `animation`, with a `document`
+   beside it naming the same file: `video/mp4`, 320×138, 3 s, 30,075 bytes, a file name ending
+   in `.gif.mp4`; ffprobe: one H.264 video stream, yuv420p, no audio, 2.13 s. The photo
+   arrived as `photo` with four sizes, the largest 1052×780 and 124,791 bytes, a JPEG. Both
+   files loaded through `getFile`. In both posts the caption was only an `Alt:` line, without
+   entities, so the text left after the cut is empty: the case of a picture without text.
+   Rule 3 stays as it is; rules 2 and 3 say that `animation` wins over the document.
+2. **The `Alt:` line** (owner, 2026-12-15): only the last line of the caption counts, in any
+   case (rule 5). An `Alt:` line anywhere else is ordinary text.
+3. **`media_ids` without `status`** (tried 2026-12-15, with the owner's word):
+   `POST /api/v1/statuses` on mastodon.social with `media_ids` (one image) and no `status`,
+   scheduled 30 days ahead with `scheduled_at` so that nothing became public, answered 200 with
+   a scheduled status (text null, one attachment). The scheduled post and the upload were
+   deleted at once. Limit of the trial: it was a scheduled post, not a published one; the first
+   real picture without text confirms the rest (rule 10).
+
 ## Open
-
-For the owner:
-
-1. **A GIF from the app.** The trials sent GIFs from a bot; a GIF of 3 KB stayed a `document`.
-   Before the first task is briefed, the owner posts a photo with an `Alt:` line and a GIF from
-   the Telegram app in the test channel, and the update is read. If the app's GIF arrives as a
-   `document` of type `image/gif`, rule 3 changes.
-2. **The `Alt:` line.** Proposed: only the last line, in any case. The other choice is any line
-   that begins with `Alt:`.
 
 To settle while building:
 
@@ -216,8 +229,8 @@ To settle while building:
    job (reported by others, not tried); if so, the job is followed like a new one.
 4. Whether `createRecord` refuses an image embed over 2,000,000 bytes, or only the app does; the
    relay checks the size before, so either is safe.
-5. Whether mastodon.social takes a post with `media_ids` and no `status` (documented, read
-   2026-12-11; not tried).
+
+(Open 5, `media_ids` without `status`, is settled: *Settled*, 3.)
 
 ## Sources
 

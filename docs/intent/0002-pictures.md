@@ -1,7 +1,7 @@
 # Intent: pictures (version 3)
 
-Confirmed by the owner on 2026-12-11 (interview). The spec is not written yet; it will be
-`SPEC-pictures.md`.
+Confirmed by the owner on 2026-12-11 (interview). The spec is
+[SPEC-pictures.md](../../SPEC-pictures.md), approved by the owner on 2026-12-15.
 
 The interview corrected one guess: GIFs belong in this version, not in a later one (owner:
 "jetzt auch gifs"), although Telegram stores them as soundless MP4 videos and Bluesky takes
