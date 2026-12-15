@@ -79,7 +79,11 @@ A task is not briefed before its dependencies are done and reviewed.
     are unchanged (SPEC-relay.md, rule 6).
   - Verify: `uv run --locked pytest -q tests/test_relay_bluesky_api.py`
   - Files: `src/taaada/relay/bluesky_api.py`, `tests/test_relay_bluesky_api.py`.
-- [ ] **pictures-5: A GIF on Bluesky through the video service** (M)
+- [x] **pictures-5: A GIF on Bluesky through the video service** (M): done 2026-12-15;
+  `BlueskyClient.upload_video` (service token, `uploadVideo`, job followed every 2 s for at most
+  5 minutes; the same `PictureRefusedError` / retryable `BlueskyError` split as the photo; a 4xx
+  that names a job is followed), `video_embed`, `VIDEO_LIMIT`; the client takes a `sleep`; the
+  loop does not use them yet.
   - Depends on: pictures-4.
   - Acceptance: rule 12 and *Behaviour that keeps it safe*, 4. `getServiceAuth` (audience the
     PDS's `did:web`, method `com.atproto.repo.uploadBlob`), `uploadVideo` at
@@ -89,8 +93,8 @@ A task is not briefed before its dependencies are done and reviewed.
     only: a test checks that neither the app password nor the session token is in any request
     to it. Open 3 (a video the service has seen before) is settled here by a stand-in built
     from what the lexicon says, and the real answer is looked at in the checkpoint.
-  - Verify: `uv run --locked pytest -q tests/test_pictures_bluesky_video.py`
-  - Files: `src/taaada/relay/bluesky_api.py` or a new `src/taaada/pictures/` module, its tests.
+  - Verify: `uv run --locked pytest -q tests/test_relay_bluesky_video.py`
+  - Files: `src/taaada/relay/bluesky_api.py`, `tests/test_relay_bluesky_video.py`.
 - [x] **pictures-6: State version 3** (S): done 2026-12-15; `Post` has `picture`, `alt` and
   `album` (stored, so a restart knows an album post); `VERSION` is 3; versions 1 and 2 are read as
   before, picture fields in them are ignored; the loop does not use them yet.

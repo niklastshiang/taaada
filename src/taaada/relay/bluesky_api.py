@@ -10,10 +10,12 @@ So before a part is sent again, the relay asks `find` for it.
 """
 
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -28,15 +30,44 @@ REASON_LIMIT = 200
 LOGIN_HOST = "https://bsky.social"
 """Where `createSession` is asked, and the server for accounts whose DID document names none."""
 
+VIDEO_SERVICE = "https://video.bsky.app"
+"""Bluesky's video service. A fixed address, never taken from an answer."""
+
 COLLECTION = "app.bsky.feed.post"
 UPLOAD_BLOB = "com.atproto.repo.uploadBlob"
+GET_SERVICE_AUTH = "com.atproto.server.getServiceAuth"
+UPLOAD_VIDEO = "app.bsky.video.uploadVideo"
+GET_JOB_STATUS = "app.bsky.video.getJobStatus"
 
 IMAGE_LIMIT = 2_000_000
 """Bytes an image of `app.bsky.embed.images` may hold. The PDS takes a larger blob at upload
 (tried 2026-12-11), so the caller checks this; `upload_photo` does not."""
 
+VIDEO_LIMIT = 300_000_000
+"""Bytes a video of `app.bsky.embed.video` may hold (the lexicon); `upload_video` does not check
+it, the caller does."""
+
+SERVICE_TOKEN_SECONDS = 1800
+"""How long the service token asked for is valid."""
+
+POLL_EVERY = 2.0
+"""Seconds between two questions about a video job that is still in process."""
+
+POLL_FOR = 300.0
+"""Seconds a video job may be in process before the caller is told it is not yet possible."""
+
+VIDEO_NAME = "video.mp4"
+"""The neutral file name a video is uploaded under."""
+
 _CID = re.compile(r"b[a-z2-7]{20,120}")
 _IMAGE_TYPE = re.compile(r"image/[A-Za-z0-9.+-]{1,100}")
+_VIDEO_TYPE = re.compile(r"video/mp4")
+_HOST = re.compile(r"[a-z0-9.-]{1,253}")
+_TOKEN = re.compile(r"[\x21-\x7e]{1,4096}")
+"""A service token: printable ASCII without white space, of a bounded length."""
+_JOB_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
+_COMPLETED = "JOB_STATE_COMPLETED"
+_FAILED = "JOB_STATE_FAILED"
 _SESSION_ERRORS = frozenset(
     {"ExpiredToken", "InvalidToken", "AuthenticationRequired", "AuthMissing"}
 )
@@ -152,10 +183,24 @@ def images_embed(blob: Blob, alt: str | None, width: int, height: int) -> dict[s
     }
 
 
-def _blob(response: httpx.Response) -> Blob | None:
-    """The blob in an `uploadBlob` answer if it is usable, built from four values only."""
-    data = _json_object(response)
-    blob = data.get("blob") if data is not None else None
+def video_embed(blob: Blob, alt: str | None, width: int, height: int) -> dict[str, object]:
+    """The `app.bsky.embed.video` embed of one GIF (a video shown as a GIF), to give to
+    `BlueskyClient.post`. `alt` is there only when there is an alternative text; width and
+    height are the aspect ratio as given."""
+    embed: dict[str, object] = {
+        "$type": "app.bsky.embed.video",
+        "video": blob.record(),
+        "aspectRatio": {"width": width, "height": height},
+        "presentation": "gif",
+    }
+    if alt:
+        embed["alt"] = alt
+    return embed
+
+
+def _blob(blob: object, mime_type: re.Pattern[str]) -> Blob | None:
+    """The blob in an answer (the value of its `blob`) if it is usable and of the given type,
+    built from four values only."""
     if not isinstance(blob, dict) or blob.get("$type") != "blob":
         return None
     ref = blob.get("ref")
@@ -164,7 +209,7 @@ def _blob(response: httpx.Response) -> Blob | None:
     size = blob.get("size")
     if not (isinstance(cid, str) and _CID.fullmatch(cid)):
         return None
-    if not (isinstance(mime, str) and _IMAGE_TYPE.fullmatch(mime)):
+    if not (isinstance(mime, str) and mime_type.fullmatch(mime)):
         return None
     if not isinstance(size, int) or isinstance(size, bool) or size < 1:
         return None
@@ -177,6 +222,36 @@ def _json_object(response: httpx.Response) -> dict[str, object] | None:
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
+
+
+def _job(data: dict[str, object] | None) -> dict[str, object] | None:
+    """The job in an answer of the video service. The lexicon wraps it as `{"jobStatus": {...}}`;
+    the trial of 2026-12-11 did not record which shape `uploadVideo` really sends, so an object
+    with and without the wrapper is accepted."""
+    if data is None or "jobStatus" not in data:
+        return data
+    wrapped = data["jobStatus"]
+    return wrapped if isinstance(wrapped, dict) else None
+
+
+def _job_id(job: dict[str, object] | None) -> str | None:
+    """The job's id if it is of a plausible form; it only goes into a query parameter."""
+    job_id = _text(job, "jobId")
+    return job_id if job_id is not None and _JOB_ID.fullmatch(job_id) else None
+
+
+def _audience(pds: str) -> str | None:
+    """The `did:web` of a PDS from the host (and port) of its address, never from its path or
+    credentials; None when the host cannot be one. A port is written `%3A` after the host."""
+    try:
+        parts = urlsplit(pds)
+        host = parts.hostname
+        port = parts.port
+    except ValueError:
+        return None
+    if host is None or _HOST.fullmatch(host) is None:
+        return None
+    return f"did:web:{host}" + (f"%3A{port}" if port is not None else "")
 
 
 def _text(data: dict[str, object] | None, key: str) -> str | None:
@@ -217,7 +292,9 @@ class BlueskyClient:
         handle: str,
         app_password: str,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        self._sleep = sleep
         self._http = http
         self._handle = handle
         self._app_password = app_password
@@ -230,8 +307,8 @@ class BlueskyClient:
     def __repr__(self) -> str:
         return "BlueskyClient(...)"
 
-    def _clean(self, text: str) -> str:
-        for secret in (self._app_password, self._access, self._refresh):
+    def _clean(self, text: str, *more: str | None) -> str:
+        for secret in (self._app_password, self._access, self._refresh, *more):
             if secret:
                 text = text.replace(secret, "[secret]")
         return " ".join(text.split())[:REASON_LIMIT]
@@ -247,11 +324,16 @@ class BlueskyClient:
         content: bytes | None = None,
         content_type: str | None = None,
         picture: bool = False,
+        keep_refusal: bool = False,
+        mask: str | None = None,
     ) -> httpx.Response:
         """One request; the answer when its status is below 400. Everything else is raised
         outside the `except`, so nothing is chained. No redirect is followed, because the
         request carries a credential. `picture` marks the upload of a file, whose refusal for
-        good is a `PictureRefusedError`."""
+        good is a `PictureRefusedError`. `keep_refusal`
+        hands a refusal for good (4xx other than 429) back as an answer, for a caller that wants
+        to read it. `mask` is a secret of the caller that is not the bearer (the service token on a
+        call without one); no error holds it."""
         headers = {"Authorization": f"Bearer {bearer}"} if bearer is not None else {}
         if content_type is not None:
             headers["Content-Type"] = content_type
@@ -272,15 +354,24 @@ class BlueskyClient:
         else:
             if response.status_code < 400:
                 return response
-            raise self._refusal(response, picture)
+            if keep_refusal and response.status_code != 429 and response.status_code < 500:
+                return response
+            raise self._refusal(response, picture, True, bearer, mask)
         raise BlueskyError(f"could not reach Bluesky: {failure}", reason=failure, retryable=True)
 
-    def _refusal(self, response: httpx.Response, picture: bool) -> BlueskyError:
+    def _refusal(
+        self,
+        response: httpx.Response,
+        picture: bool,
+        own_session: bool,
+        bearer: str | None,
+        mask: str | None = None,
+    ) -> BlueskyError:
         status = response.status_code
         said = _text(_json_object(response), "error")
-        reason = (self._clean(said) or None) if said is not None else None
+        reason = (self._clean(said, bearer, mask) or None) if said is not None else None
         retryable = status == 429 or status >= 500
-        about_session = status == 401 or reason in _SESSION_ERRORS
+        about_session = own_session and (status == 401 or reason in _SESSION_ERRORS)
         kind = (
             PictureRefusedError if picture and not retryable and not about_session else BlueskyError
         )
@@ -458,13 +549,161 @@ class BlueskyClient:
         response = self._xrpc(
             "POST", UPLOAD_BLOB, content=data, content_type="image/jpeg", picture=True
         )
-        blob = _blob(response)
+        data_in = _json_object(response)
+        blob = _blob(data_in.get("blob") if data_in is not None else None, _IMAGE_TYPE)
         if blob is None:
-            raise BlueskyError(
-                f"unexpected answer from Bluesky (HTTP {response.status_code})",
-                status=response.status_code,
-                retryable=True,
+            raise self._unexpected(response)
+        return blob
+
+    @staticmethod
+    def _unexpected(response: httpx.Response) -> BlueskyError:
+        """An answer that cannot be used: not yet possible, try again."""
+        return BlueskyError(
+            f"unexpected answer from Bluesky (HTTP {response.status_code})",
+            status=response.status_code,
+            retryable=True,
+        )
+
+    def upload_video(self, data: bytes) -> Blob:
+        """Upload a GIF (Telegram's MP4, as bytes) through Bluesky's video service and wait for
+        its job; the blob, to build the embed with (`video_embed`). The size is not checked here
+        (`VIDEO_LIMIT`).
+
+        A service token for one method comes from the account's server (through the session, which
+        is renewed as for any call); only that token goes to the video service, and only with the
+        upload. The job is asked about every `POLL_EVERY` seconds for at most `POLL_FOR`.
+
+        One attempt (apart from the renewal of an expired session). Raises `PictureRefusedError`
+        when the picture is refused for good: a job that failed, or a 4xx other than 429 from the
+        service or from `getServiceAuth` that is not about the session. A 401 of the video
+        service is one of them: a fresh service token is made for every call, so a 401 says the
+        service rejects what it was given and repeating the call would change nothing. Any other
+        `BlueskyError` means not yet possible (`retryable`: no answer, 5xx, 429, an answer that
+        cannot be used, a job not finished in time, one failed question about the job) or a
+        problem of the session. No error holds a token, the file or a raw answer.
+        """
+        token = self._service_token()
+        response = self._video_service(
+            "POST",
+            UPLOAD_VIDEO,
+            token,
+            bearer=token,
+            params={"did": self._did or "", "name": VIDEO_NAME},
+            content=data,
+            content_type="video/mp4",
+        )
+        job = _job(_json_object(response))
+        job_id = _job_id(job)
+        if response.status_code >= 400:
+            # Reported by others, not tried (SPEC-pictures.md, Open 3): a video the service has
+            # seen before is answered by a 409 that still names the job. Follow it like a new one.
+            if job_id is None:
+                raise self._video_refusal(response, token)
+            return self._follow(job_id, token)
+        if job is None or job_id is None:
+            raise self._unexpected(response)
+        blob = self._finished(job, response, token)
+        return blob if blob is not None else self._follow(job_id, token)
+
+    def _video_service(
+        self,
+        method: str,
+        name: str,
+        token: str,
+        *,
+        bearer: str | None = None,
+        params: dict[str, str],
+        content: bytes | None = None,
+        content_type: str | None = None,
+    ) -> httpx.Response:
+        """A call to the video service, at its fixed address. Its refusals for good (4xx other
+        than 429) come back as answers, because a job may be named in one (see `upload_video`);
+        the caller turns the others into errors with `_video_refusal`. `token` is the service
+        token, which no error may hold."""
+        return self._send(
+            method,
+            f"{VIDEO_SERVICE}/xrpc/{name}",
+            bearer=bearer,
+            params=params,
+            content=content,
+            content_type=content_type,
+            keep_refusal=True,
+            mask=token,
+        )
+
+    def _video_refusal(self, response: httpx.Response, token: str) -> BlueskyError:
+        """The error for a 4xx of the video service. A 401 is about the service token and not
+        about the account's session, so it is a refusal of the picture like any 4xx."""
+        return self._refusal(response, True, False, token)
+
+    def _service_token(self) -> str:
+        """A token of the account's server for `uploadBlob` at the video service, valid for half
+        an hour."""
+        if self._access is None:
+            self.login()
+        audience = _audience(self._pds)
+        if audience is None:
+            raise PictureRefusedError(
+                "the address of the account's server has no usable host",
+                reason="no usable host",
             )
+        expires = int(self._now().timestamp()) + SERVICE_TOKEN_SECONDS
+        response = self._xrpc(
+            "GET",
+            GET_SERVICE_AUTH,
+            params={"aud": audience, "lxm": UPLOAD_BLOB, "exp": str(expires)},
+            picture=True,
+        )
+        token = _text(_json_object(response), "token")
+        if token is None or _TOKEN.fullmatch(token) is None:
+            raise self._unexpected(response)
+        return token
+
+    def _follow(self, job_id: str, token: str) -> Blob:
+        """Ask the video service about a job every `POLL_EVERY` seconds until it is finished. A
+        failed question ends the call: the caller tries again, with a new job."""
+        started = self._now()
+        while True:
+            self._sleep(POLL_EVERY)
+            # No Authorization: the service answers without one (tried 2026-12-11), and the
+            # session or the service token has no business with a job's status.
+            response = self._video_service("GET", GET_JOB_STATUS, token, params={"jobId": job_id})
+            if response.status_code >= 400:
+                raise self._video_refusal(response, token)
+            job = _job(_json_object(response))
+            if job is None:
+                raise self._unexpected(response)
+            blob = self._finished(job, response, token)
+            if blob is not None:
+                return blob
+            if (self._now() - started).total_seconds() >= POLL_FOR:
+                raise BlueskyError(
+                    "Bluesky was still processing the video after 5 minutes",
+                    reason="processing took longer than 5 minutes",
+                    retryable=True,
+                )
+
+    def _finished(
+        self, job: dict[str, object], response: httpx.Response, token: str
+    ) -> Blob | None:
+        """The blob of a job that is completed; None while it is in process (any state but the
+        two below, unknown ones too). Raises for a failed job and for an answer without a state or
+        a usable blob."""
+        state = job.get("state")
+        if not isinstance(state, str):
+            raise self._unexpected(response)
+        if state == _FAILED:
+            parts = (_text(job, "failureCode"), _text(job, "error"))
+            said = ": ".join(part for part in parts if part)
+            reason = self._clean(said or _FAILED, token)
+            raise PictureRefusedError(
+                f"Bluesky could not process the video: {reason}", reason=reason
+            )
+        if state != _COMPLETED:
+            return None
+        blob = _blob(job.get("blob"), _VIDEO_TYPE)
+        if blob is None:
+            raise self._unexpected(response)
         return blob
 
     def find(self, rkey: str) -> Ref | None:
