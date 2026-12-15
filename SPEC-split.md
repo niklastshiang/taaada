@@ -22,8 +22,9 @@ Mastodon and Bluesky with other limits and other ways to count.
   bullet or number. A blank line separates blocks when they are put together.
 - `Measure`: a function from a string to its length. Telegram counts code points, which is
   Python's `len` (see *Settled on the test channel*). `utf16_units` exists as well.
-- `split(blocks, limit, measure, reserve=0, *, reserve_each=0, ...) -> list[list[Block]]`
-  (`reserve_each`: 2026-12-10, for `relay`)
+- `split(blocks, limit, measure, reserve=0, *, reserve_each=0, max_stretches=None,
+  count_stretches=None) -> list[list[Block]]` (`reserve_each`: 2026-12-10, for `relay`;
+  the two stretch arguments are rule 10)
 - `length(blocks, measure) -> int`: the length of the blocks put together, formatting not
   counted, separators counted.
 
@@ -46,18 +47,21 @@ Mastodon and Bluesky with other limits and other ways to count.
 6. A header can be reserved: `split` takes the number of units the caller will add to the first
    part, and the first part stays that much shorter.
 7. `limit` below 1, a negative reserve, a reserve that leaves no room, or a single grapheme
-   longer than the room it has is an error (`ValueError`), not a loop.
+   longer than the room it has is an error (`ValueError`), not a loop. So are the cases of
+   rule 10: only one of `max_stretches` and `count_stretches` given, `max_stretches` below 1,
+   and a single run with more formatted stretches than the limit.
 8. Blocks are put together with a blank line, and that separator counts toward the limit. A
    block without text is skipped; no blocks give no parts.
+9. A measure has to add up over graphemes: the length of a text is the sum of the lengths of
+   its graphemes. `len` and `utf16_units` do.
 10. A second limit, for formatting: the caller can give the largest number of formatted
     stretches a part may hold and a function that counts them in a list of blocks
     (`max_stretches` and `count_stretches`, always together). A part
     never holds more. Blocks are kept whole where they fit; a single block with more formatted
-    stretches than the limit is cut between two runs, at the last run boundary that fits.
+    stretches than the limit is cut between two runs, at the last run boundary that fits, and
+    no white space is dropped there. A single run that alone holds more is an error (rule 7).
     Telegram keeps only the first 100 formatted stretches of a message and silently shows the
     rest as plain text, which would drop the address of a link.
-9. A measure has to add up over graphemes: the length of a text is the sum of the lengths of
-   its graphemes. `len` and `utf16_units` do.
 11. A reserve for every part (2026-12-10, for `relay`, which adds a number line such as
     `\n\n(i/n)` to each part): `split` takes `reserve_each`, the number of units the caller will
     add to every part. No part is longer than `limit - reserve_each`, and the first part is

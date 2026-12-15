@@ -6,7 +6,7 @@ Status: approved by the owner on 2026-12-10 ("ja"). Module of [SPEC.md](SPEC.md)
 
 One small client for the Telegram Bot API, so that the rest of Taaada never builds a request to
 Telegram itself. Version 1 sends messages to a channel, which is all `announce-release` needs.
-Fetching updates and loading files come with `relay` and `pictures`.
+Fetching updates came with `relay` and loading files comes with `pictures`.
 
 Written against Bot API 10.5 (2026-11-22), with plain HTTP calls through `httpx`
 ([ADR 0002](docs/adr/0002-stack.md)).
@@ -18,6 +18,11 @@ Written against Bot API 10.5 (2026-11-22), with plain HTTP calls through `httpx`
 - `client.send_message(chat, html, *, silent=False, link_preview=False) -> int`: the id of the
   sent message.
 - `TelegramError`: what Telegram answered, without the token and without the raw response.
+- `formatted_stretches(blocks) -> int`: the number of tags `render` writes for the blocks (see
+  *Settled while building*).
+- `client.get_updates(offset, timeout, allowed_updates) -> list[dict]`: one long poll of
+  `getUpdates`, added for `relay` (SPEC-relay.md). Its request may take 10 seconds longer than
+  `timeout`; it repeats under rules 6 and 7 and fails as in rule 8.
 
 ## Behaviour
 
@@ -37,11 +42,13 @@ Written against Bot API 10.5 (2026-11-22), with plain HTTP calls through `httpx`
 preview is asked for, and `disable_notification` when silent.
 
 5. Every request has a timeout of 30 seconds.
-6. On HTTP 429, or an answer with `parameters.retry_after`, the client waits that many seconds
-   and tries again, at most 3 times and never longer than 60 seconds at a time; then it fails.
-7. On a network error or HTTP 5xx it tries again after 2, 4 and 8 seconds; then it fails. A
-   timeout after the request was sent is not repeated: the message may have arrived, and a
-   second one would be a duplicate.
+6. On an answer with `parameters.retry_after` (usually HTTP 429, but any status counts), the
+   client waits that many seconds and tries again, at most 3 times; then it fails. A
+   `retry_after` above 60 seconds, and a 429 without a usable one, fail at once.
+7. When it could not connect (a connect error or a connect timeout) or the answer is HTTP
+   5xx, it tries again after 2, 4 and 8 seconds, 3 times in all for the two together; then it
+   fails. Any other failure without an answer, a timeout after the request was sent included,
+   is not repeated: the message may have arrived, and a second one would be a duplicate.
 8. On any other answer with `ok: false` it fails at once, with Telegram's `error_code` and
    `description`.
 9. The token appears in no exception, no log line and no `repr`. Telegram's address contains
@@ -63,7 +70,8 @@ preview is asked for, and `disable_notification` when silent.
 
 ## Out of scope (deferred)
 
-- `getUpdates`, `getFile`, editing and deleting messages: version 2 and 3.
+- `getFile`, editing and deleting messages: version 3 and later (`getUpdates` is built, for
+  `relay`).
 - Pictures, polls, buttons, spoilers, custom emoji, Telegram's time tag.
 - Sending faster than one message per second to a chat: Telegram's FAQ advises against it, and
   `announce-release` waits between parts.

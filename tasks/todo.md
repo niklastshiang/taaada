@@ -262,4 +262,16 @@ checkpoint. Sizes: S is one or two files, M three to five.
   (saeksiboii 5 on 2026-12-10, Stickler 18 on 2026-12-11).
 - [x] The README's status shows version 1 as done; the scratch repository is archived or
   deleted, as the owner says: deleted, with the branch `trial`, on 2026-12-10 (owner).
-- [ ] The specs describe what exists; what was learned is in `docs/lessons.md`.
+- [x] The specs describe what exists; what was learned is in `docs/lessons.md`.
+  Specs checked against the code on 2026-12-15.
+
+## After version 1
+
+- [ ] **announce-release-14: `check_part` counts every stretch** (S): found 2026-12-15. After a
+  `<pre>` without a language, the next `<code>` is not counted, however far behind it, because
+  `_Inspector` does not notice `</pre>`: a part with a code block and 100 times `<code>` passes
+  with 101 stretches. No announcement reaches it today (a part holds one paragraph, never a code
+  block), and `split` counts correctly.
+  - Acceptance: that part is refused; `<pre><code class="language-…">` still counts as one.
+  - Verify: `uv run --locked pytest -q tests/test_announce_release_prepare.py`
+  - Files: `src/taaada/announce_release/prepare.py`, its test file.

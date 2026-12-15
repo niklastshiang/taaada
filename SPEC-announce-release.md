@@ -34,7 +34,11 @@ which the first line links (owner, 2026-12-10).
 2. Below it comes the first paragraph of the release notes, and nothing else (owner,
    2026-12-10: "nur die Überschrift, den Catch und den ersten Absatz"). The first paragraph is
    the first block of the notes that is a paragraph and not a heading (a heading is a paragraph
-   whose text is all bold). It is taken as it is, in its language, with its formatting and links;
+   whose text is all bold). A list, a quote, a code block, a table, a rule and a picture
+   without alternative text are not paragraphs; a picture with alternative text is one (its
+   text as a link, as in the table below) and can be the first. Lists, rules and pictures
+   without text are recognised by what Taaada made of them: a text that starts with a list
+   marker, or is only `———` or `picture`. It is taken as it is, in its language, with its formatting and links;
    nothing is translated, shortened or added. Superseded: until 2026-12-10 the whole notes were
    posted.
 3. A release is meant to be one message (owner, 2026-12-10: "das Ziel sollte eine sein, nur
@@ -91,12 +95,13 @@ code; a code block takes its language from `lang`, from a `language-…` class o
 **The command.** `taaada announce-release` has two steps, because only one of them needs the
 bot's token:
 
-- `taaada announce-release prepare --repository <owner/name> --tag <tag> --project <name>`
-  reads the release from GitHub, renders and splits it, and writes the parts as JSON. It needs
-  no secret beyond the workflow's own read-only `GITHUB_TOKEN`.
-- `taaada announce-release send --channel <id or @name>` reads that JSON and sends the parts,
-  at least one second apart. It reads the token from the environment variable
-  `TELEGRAM_BOT_TOKEN` and takes it from nowhere else.
+- `taaada announce-release prepare --repository <owner/name> --tag <tag> --project <name>
+  [--output <file>]` reads the release from GitHub, renders and splits it, and writes the parts
+  as JSON (to the file, or to standard output). It needs no secret beyond the workflow's own
+  read-only `GITHUB_TOKEN`.
+- `taaada announce-release send --channel <id or @name> [--parts <file>]` reads that JSON (the
+  file, or standard input) and sends the parts, at least one second apart. It reads the token
+  from the environment variable `TELEGRAM_BOT_TOKEN` and takes it from nowhere else.
 
 **The workflow.** `.github/workflows/announce-release.yml` in Taaada's repository is called from
 a project's repository:
@@ -122,7 +127,8 @@ jobs:
 It has two jobs. `prepare` has no secret. `send` declares the environment `announce`, which
 holds the token and allows release tags only, and it is the only place the token exists.
 
-The release announced is the caller's tag (`github.ref_name`): the release's own tag, or the tag
+Only tags that begin with `v` are announced (the job's `if`; owner, 2026-12-10), so a release
+like `beat-this-final0` gives no run. The release announced is the caller's tag (`github.ref_name`): the release's own tag, or the tag
 chosen when the run is started by hand. `prepare` hands its parts to `send` as a job output.
 
 The channel is a secret of the environment `announce` as well, `TELEGRAM_CHANNEL`, not an input
@@ -143,8 +149,10 @@ announced there without publishing anything.
 3. The token is in no log line, no error and no output of a job. Neither are raw answers of
    Telegram or GitHub.
 4. `prepare` checks everything before anything is sent: there are at most three parts, and
-   every part is within both limits of a message (4096 characters, 100 formatted stretches)
-   and renders to valid Telegram HTML. If it cannot, the run fails and nothing reaches the
+   every part is within both limits of a message (4096 characters, 100 formatted stretches,
+   counted on the finished HTML) and not empty. That the HTML is valid is not checked by
+   parsing: `render` escapes everything and writes only the tags Telegram knows, and a test
+   pins it for any blocks. If a part is over a limit, the run fails and nothing reaches the
    channel. `send` trusts nothing in the file it reads and checks all of it again.
 
    Readings the build pinned by tests (2026-12-10): the parts are a JSON document
@@ -168,7 +176,7 @@ Automatic:
   message shown above, in one part.
 - Each row of the table above has a test from HTML to blocks.
 - Only the first paragraph follows the first line: notes that start with a heading, a list or a
-  picture give the first real paragraph after them; notes without a paragraph give the first
+  picture without alternative text give the first real paragraph after them; notes without a paragraph give the first
   line alone; nothing after the first paragraph appears (2026-12-10).
 - A first paragraph of 10,000 characters gives three parts, each within the limit, with nothing
   lost (the properties of `split`, through the whole path).
@@ -190,8 +198,10 @@ By hand, on the private test channel:
 - What Telegram tells the bot about its own posts (`getUpdates` once, by hand): the answer is
   written into the spec of `relay`.
 
-For real: the next release of Stickler appears in the public channel on its own, then the next
-release of saeksiboii, and the owner did nothing for either.
+For real, done: releases appeared in the public channel on their own, and the owner did
+nothing for any of them. Times are UTC. saeksiboii 5 (2026-12-10 20:40), Stickler 18
+(2026-12-11 13:54), Tiggidy Taggidy 6 (2026-12-15 16:37), Stickler 19 (2026-12-15 17:14) and
+saeksiboii 6 (2026-12-15 19:53).
 
 ## Out of scope (deferred)
 
@@ -199,9 +209,9 @@ release of saeksiboii, and the owner did nothing for either.
 - A filter for small releases: the intent rules it out.
 - Translating: the intent rules it out.
 - Pictures from the notes shown as pictures: version 3 decides how Taaada treats pictures.
+- (Tiggidy Taggidy was listed here, as its repository was private. Its repository is public,
+  and on the owner's word of 2026-12-11 it announces from release 6 on: announce-release-13.)
 - Resuming after a failure without doubles: only if it ever happens.
-- Tiggidy Taggidy: when it has releases. Its repository is private, and environment secrets
-  need a public repository on GitHub Free.
 - Blog posts: version 4.
 
 ## Open
