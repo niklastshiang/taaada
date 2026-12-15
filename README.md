@@ -78,9 +78,9 @@ each new post to Mastodon and Bluesky: a long post becomes a thread with `(1/3)`
 each part, a hidden link stays hidden on Bluesky and is written out on Mastodon, hashtags work
 on both. Forwards, edits and the bot's own posts are not relayed. When a network fails, it tries
 again for a day and tells the owner in a private message. `taaada relay --dry-run` shows what it
-would post and posts nothing; on a test channel its parts were approved by the owner. It does
-not run on the server yet: that is the role in `infra` (`SPEC-rollout.md`), and each release now
-carries the wheel the role installs.
+would post and posts nothing; on a test channel its parts were approved by the owner. It runs
+on the owner's server since 2026-12-11, installed by the role in `infra` (`SPEC-rollout.md`) from
+the wheel each release carries.
 
 **Since release 1, announcing works.** A project of the owner calls Taaada's reusable workflow
 when it publishes a release. Since release 2 only the release's title and the first paragraph
@@ -118,14 +118,14 @@ jobs:
       TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
 ```
 
-Next: the relay as a service on the owner's server, then one real post on both networks.
+Next: version 3, pictures and GIFs with their alternative text ([`SPEC-pictures.md`](SPEC-pictures.md)).
 Version 1 is done: releases of saeksiboii, Stickler and Tiggidy Taggidy (from `v6`) appeared in
 the channel on their own, the last one on 2026-12-15.
 
 The plan, in four versions ([`SPEC.md`](SPEC.md)):
 
 - [x] **Version 1:** a release appears in the channel on its own
-- [ ] **Version 2:** what the owner writes in the channel appears on Mastodon and Bluesky
+- [x] **Version 2:** what the owner writes in the channel appears on Mastodon and Bluesky
 - [ ] **Version 3:** pictures are relayed too
 - [ ] **Version 4:** a new blog post appears in the channel on its own
 
