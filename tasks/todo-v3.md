@@ -127,6 +127,12 @@ A task is not briefed before its dependencies are done and reviewed.
   - Note: the loop's protocols `Mastodon.post` and `Bluesky.post` change; `_parted` today
     gives no part for a post with no blocks. The spec's *What changes in `relay`* also asks for
     SPEC-relay.md, rule 12 and the sentence about pictures to be updated: first, in this task.
+  - Found while building 1 to 6 (2026-12-15): `without_picture_support` in `read.py` goes, in the
+    loop here and in the dry run with pictures-8. The state keeps only the last report per
+    network (`last_report`), so an album report followed by another one could be sent again after
+    a restart. An album report needs `album` and a picture. A limit Mastodon does not name is
+    `None`, not checked here. Both clients have their own `PictureRefusedError`. Whether
+    `bluesky_parts` can give a part with an empty text is not checked yet.
 - [ ] **pictures-8: The dry run** (S)
   - Depends on: pictures-7 (the size check).
   - Acceptance: rule 19. After the parts, one line per network for a post with a picture:
