@@ -292,6 +292,33 @@ def test_a_code_block_with_a_language_is_one_stretch() -> None:
         check_part('<pre><code class="language-py">x</code></pre>' + "<b>a</b>" * 100)
 
 
+def test_a_code_paragraph_after_a_pre_without_language_is_counted() -> None:
+    check_part("<pre>a</pre>\n\n" + "\n\n".join(["<code>b</code>"] * 99))
+    with pytest.raises(PartsError, match="101 formatted stretches"):
+        check_part("<pre>a</pre>\n\n" + "\n\n".join(["<code>b</code>"] * 100))
+
+
+def test_a_pre_with_a_language_followed_by_code_paragraphs_counts_one_for_the_block() -> None:
+    block = '<pre><code class="language-py">x</code></pre>\n\n'
+    check_part(block + "\n\n".join(["<code>b</code>"] * 99))
+    with pytest.raises(PartsError, match="101 formatted stretches"):
+        check_part(block + "\n\n".join(["<code>b</code>"] * 100))
+
+
+def test_two_pre_blocks_in_a_row_are_each_counted_with_and_without_a_language() -> None:
+    plain = "<pre>a</pre>\n\n<pre>b</pre>\n\n"
+    check_part(plain + "\n\n".join(["<code>c</code>"] * 98))
+    with pytest.raises(PartsError, match="101 formatted stretches"):
+        check_part(plain + "\n\n".join(["<code>c</code>"] * 99))
+    langs = (
+        '<pre><code class="language-py">a</code></pre>\n\n'
+        '<pre><code class="language-py">b</code></pre>\n\n'
+    )
+    check_part(langs + "\n\n".join(["<code>c</code>"] * 98))
+    with pytest.raises(PartsError, match="101 formatted stretches"):
+        check_part(langs + "\n\n".join(["<code>c</code>"] * 99))
+
+
 def test_a_part_without_text_is_refused() -> None:
     for part in ("", "  \n", "<b></b>"):
         with pytest.raises(PartsError, match="empty"):

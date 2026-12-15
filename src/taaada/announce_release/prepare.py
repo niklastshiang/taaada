@@ -123,6 +123,10 @@ class _Inspector(HTMLParser):
         self.stretches += 1
         self._pre_open = tag == "pre"
 
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "pre":
+            self._pre_open = False
+
     def handle_data(self, data: str) -> None:
         self.characters += len(data)
 

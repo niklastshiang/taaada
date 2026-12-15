@@ -267,7 +267,8 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ## After version 1
 
-- [ ] **announce-release-14: `check_part` counts every stretch** (S): found 2026-12-15. After a
+- [x] **announce-release-14: `check_part` counts every stretch** (S): found 2026-12-15, done
+  2026-12-15: `_Inspector` notices `</pre>`. After a
   `<pre>` without a language, the next `<code>` is not counted, however far behind it, because
   `_Inspector` does not notice `</pre>`: a part with a code block and 100 times `<code>` passes
   with 101 stretches. No announcement reaches it today (a part holds one paragraph, never a code
