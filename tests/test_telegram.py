@@ -4,13 +4,21 @@ import inspect
 import json
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import httpx
 import pytest
 
 from taaada.split import Block, Run, Style
-from taaada.telegram import TelegramClient, TelegramError, formatted_stretches, render
+from taaada.telegram import (
+    MAX_FILE_BYTES,
+    FileRefusedError,
+    FileTooLargeError,
+    TelegramClient,
+    TelegramError,
+    formatted_stretches,
+    render,
+)
 
 TOKEN = "123456:TEST-not-a-real-token"  # obviously fake; no test reaches the network
 Handler = Callable[[httpx.Request], httpx.Response]
@@ -890,3 +898,504 @@ def test_an_answer_without_a_body_object_but_an_error_status_says_the_status() -
     with pytest.raises(TelegramError) as caught:
         _fetch(client)
     assert str(caught.value) == "Telegram answered 502"
+
+
+# Loading a file: getFile, then the bytes from /file/bot<token>/<file_path>
+
+FILE_PATH = "photos/file_1.jpg"
+FILE_URL = f"https://api.telegram.org/file/bot{TOKEN}/{FILE_PATH}"
+
+
+def file_info(path: object = FILE_PATH) -> httpx.Response:
+    result = {"file_id": "AgAD", "file_unique_id": "u", "file_size": 3, "file_path": path}
+    return httpx.Response(200, json={"ok": True, "result": result})
+
+
+def file_bytes(content: bytes = b"\xff\xd8data") -> httpx.Response:
+    return httpx.Response(200, content=content)
+
+
+class Chunks(httpx.SyncByteStream):
+    """A body of `count` chunks of one MiB (endless for None) that counts the chunks read."""
+
+    def __init__(self, count: int | None) -> None:
+        self.count = count
+        self.read = 0
+
+    def __iter__(self) -> Iterator[bytes]:
+        while self.count is None or self.read < self.count:
+            self.read += 1
+            yield b"x" * 1024 * 1024
+
+
+def plain_error(error: TelegramError) -> bool:
+    return type(error) is TelegramError
+
+
+def test_load_file_asks_get_file_and_then_loads_the_bytes_from_the_file_address() -> None:
+    script = Script(file_info(), file_bytes(b"\x00pic"))
+    assert script.client.load_file("AgAD") == b"\x00pic"
+    first, second = script.requests
+    assert first.method == "POST"
+    assert str(first.url) == f"https://api.telegram.org/bot{TOKEN}/getFile"
+    assert body_of(first) == {"file_id": "AgAD"}
+    assert second.method == "GET"
+    assert str(second.url) == FILE_URL
+    assert script.sleeps == []
+
+
+def test_load_file_gives_an_empty_file_as_empty_bytes() -> None:
+    script = Script(file_info(), file_bytes(b""))
+    assert script.client.load_file("AgAD") == b""
+
+
+def test_load_file_gives_both_requests_a_timeout_of_30_seconds() -> None:
+    script = Script(file_info(), file_bytes())
+    script.client.load_file("AgAD")
+    for request in script.requests:
+        timeout = request.extensions["timeout"]
+        assert timeout == {"connect": 30.0, "read": 30.0, "write": 30.0, "pool": 30.0}
+
+
+def test_load_file_asks_for_the_file_as_it_is_without_a_compression() -> None:
+    script = Script(file_info(), file_bytes())
+    script.client.load_file("AgAD")
+    assert (b"Accept-Encoding", b"identity") in script.requests[1].headers.raw
+
+
+def test_load_file_refuses_a_body_that_says_it_is_compressed() -> None:
+    answer = httpx.Response(
+        200, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b"zip")
+    )
+    script = Script(file_info(), answer)
+    with pytest.raises(TelegramError) as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+
+
+def test_load_file_accepts_a_body_that_says_it_is_not_compressed() -> None:
+    answer = httpx.Response(200, content=b"raw", headers={"Content-Encoding": "identity"})
+    assert Script(file_info(), answer).client.load_file("AgAD") == b"raw"
+
+
+def test_the_error_types_of_a_file_are_telegram_errors() -> None:
+    assert issubclass(FileTooLargeError, TelegramError)
+    assert issubclass(FileRefusedError, TelegramError)
+    assert not issubclass(FileTooLargeError, FileRefusedError)
+    assert not issubclass(FileRefusedError, FileTooLargeError)
+
+
+# Loading: Telegram will not hand the file out (rules 14 and 15 of SPEC-pictures.md)
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Bad Request: file is too big",  # reported, not tried
+        "Bad Request: FILE IS TOO BIG",
+        "Bad Request: the file is too large",
+        "too big",
+    ],
+)
+def test_a_file_too_big_for_get_file_is_file_too_large(description: str) -> None:
+    script = Script(error_answer(400, 400, description))
+    with pytest.raises(FileTooLargeError) as caught:
+        script.client.load_file("AgAD")
+    assert caught.value.error_code == 400
+    assert caught.value.description == description
+    assert str(caught.value) == f"Telegram answered 400: {description}"
+    assert len(script.requests) == 1
+    assert script.sleeps == []
+
+
+def test_a_too_big_text_with_another_4xx_status_is_file_too_large_too() -> None:
+    script = Script(error_answer(413, 413, "Request Entity Too Large: file is too big"))
+    with pytest.raises(FileTooLargeError):
+        script.client.load_file("AgAD")
+
+
+def test_a_too_big_text_with_a_429_or_5xx_is_not_file_too_large() -> None:
+    for status in (429, 500):
+        script = Script(*[error_answer(status, status, "file is too big")] * 5)
+        with pytest.raises(TelegramError) as caught:
+            script.client.load_file("AgAD")
+        assert plain_error(caught.value)
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 418, 499])
+def test_any_other_4xx_of_get_file_is_file_refused(status: int) -> None:
+    script = Script(error_answer(status, status, "Bad Request: invalid file_id"))
+    with pytest.raises(FileRefusedError) as caught:
+        script.client.load_file("AgAD")
+    assert caught.value.error_code == status
+    assert caught.value.description == "Bad Request: invalid file_id"
+    assert len(script.requests) == 1
+    assert script.sleeps == []
+
+
+def test_a_status_of_400_without_a_json_body_is_file_refused_for_both_requests() -> None:
+    for steps in (
+        [httpx.Response(400, text="bad")],
+        [file_info(), httpx.Response(400, text="bad")],
+    ):
+        script = Script(*steps)
+        with pytest.raises(FileRefusedError) as caught:
+            script.client.load_file("AgAD")
+        assert caught.value.error_code == 400
+
+
+def test_a_4xx_without_a_description_is_file_refused() -> None:
+    script = Script(httpx.Response(404, text="<html>not found</html>"))
+    with pytest.raises(FileRefusedError) as caught:
+        script.client.load_file("AgAD")
+    assert caught.value.error_code == 404
+    assert caught.value.description is None
+
+
+def test_a_4xx_code_in_the_body_of_an_answer_with_status_200_is_file_refused() -> None:
+    script = Script(error_answer(200, 400, "Bad Request: wrong file_id"))
+    with pytest.raises(FileRefusedError):
+        script.client.load_file("AgAD")
+
+
+def test_a_5xx_code_in_the_body_of_an_answer_with_status_200_is_not_a_refusal() -> None:
+    script = Script(error_answer(200, 500, "oops"))
+    with pytest.raises(TelegramError) as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+
+
+def test_a_4xx_of_the_download_is_file_refused_and_not_repeated() -> None:
+    script = Script(file_info(), httpx.Response(404, text="not found"), file_bytes())
+    with pytest.raises(FileRefusedError) as caught:
+        script.client.load_file("AgAD")
+    assert caught.value.error_code == 404
+    assert len(script.requests) == 2
+    assert script.sleeps == []
+
+
+# Loading: not yet possible (rule 16), the repeats of the client
+
+
+def test_get_file_follows_the_retry_after_and_the_backoff_of_the_client() -> None:
+    steps: list[Answer] = [too_many(1), server_error(), httpx.ConnectError("no")]
+    steps += [file_info(), file_bytes()]
+    script = Script(*steps)
+    assert script.client.load_file("AgAD") == b"\xff\xd8data"
+    assert script.sleeps == [1, 2, 4]
+
+
+def test_get_file_that_keeps_failing_is_a_plain_error_after_its_repeats() -> None:
+    request = httpx.Request("POST", "https://example.invalid/")
+    cases: list[list[Answer]] = [
+        [server_error()] * 4,
+        [too_many(1)] * 4,
+        [too_many(1000)],
+        [too_many("soon")],
+        [httpx.ConnectError("no")] * 4,
+        [httpx.ReadTimeout("slow", request=request)],
+    ]
+    for steps in cases:
+        script = Script(*steps)
+        with pytest.raises(TelegramError) as caught:
+            script.client.load_file("AgAD")
+        assert plain_error(caught.value)
+
+
+def test_a_timeout_of_get_file_is_not_repeated() -> None:
+    script = Script(httpx.ReadTimeout("slow"), file_info(), file_bytes())
+    with pytest.raises(TelegramError, match="ReadTimeout"):
+        script.client.load_file("AgAD")
+    assert script.sleeps == []
+    assert len(script.requests) == 1
+
+
+def test_the_download_is_repeated_after_a_connect_failure_and_a_server_error() -> None:
+    steps: list[Answer] = [file_info(), httpx.ConnectTimeout("no"), server_error(502)]
+    steps.append(file_bytes(b"ok"))
+    script = Script(*steps)
+    assert script.client.load_file("AgAD") == b"ok"
+    assert script.sleeps == [2, 4]
+    assert [request.method for request in script.requests] == ["POST", "GET", "GET", "GET"]
+    assert script.requests[1].url == script.requests[3].url
+
+
+def test_the_download_waits_8_seconds_for_the_third_repeat_and_then_gives_up() -> None:
+    script = Script(file_info(), *[server_error(503)] * 4)
+    with pytest.raises(TelegramError, match="503") as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert script.sleeps == [2, 4, 8]
+    assert len(script.requests) == 5
+
+
+def test_the_download_that_cannot_connect_gives_up_after_the_third_repeat() -> None:
+    script = Script(file_info(), *[httpx.ConnectError("no")] * 4)
+    with pytest.raises(TelegramError, match="ConnectError") as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert script.sleeps == [2, 4, 8]
+
+
+@pytest.mark.parametrize("name", ["read timeout", "write timeout", "protocol error", "plain error"])
+def test_a_failure_of_the_download_after_the_request_was_sent_is_not_repeated(name: str) -> None:
+    request = httpx.Request("GET", "https://example.invalid/")
+    script = Script(file_info(), NETWORK_FAILURES[name](request), file_bytes())
+    with pytest.raises(TelegramError) as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert script.sleeps == []
+    assert len(script.requests) == 2
+
+
+def test_a_429_of_the_download_is_a_plain_error_and_not_repeated() -> None:
+    script = Script(file_info(), httpx.Response(429, text="slow down"), file_bytes())
+    with pytest.raises(TelegramError, match="429") as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert len(script.requests) == 2
+
+
+def test_a_failure_while_the_body_is_read_is_a_plain_error() -> None:
+    class Breaks(httpx.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            yield b"x"
+            raise httpx.ReadError("broken")
+
+    script = Script(file_info(), httpx.Response(200, stream=Breaks()))
+    with pytest.raises(TelegramError, match="ReadError") as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+
+
+# Loading: an answer that cannot be used is a defined error
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, text="<html>Bad gateway</html>"),
+        httpx.Response(200, content=b"\xff\xfe not json"),
+        httpx.Response(200, json=["file_path"]),
+        httpx.Response(200, json={"ok": True}),
+        httpx.Response(200, json={"ok": True, "result": None}),
+        httpx.Response(200, json={"ok": True, "result": []}),
+        httpx.Response(200, json={"ok": True, "result": "photos/file_1.jpg"}),
+        httpx.Response(200, json={"ok": True, "result": {}}),
+        httpx.Response(200, json={"ok": True, "result": {"file_id": "x"}}),
+        httpx.Response(200, json={"ok": True, "result": {"file_path": None}}),
+        httpx.Response(200, json={"ok": True, "result": {"file_path": 7}}),
+        httpx.Response(200, json={"ok": True, "result": {"file_path": ["a"]}}),
+        httpx.Response(200, json={"ok": True, "result": {"file_path": ""}}),
+        httpx.Response(200, json={"result": {"file_path": FILE_PATH}}),
+        httpx.Response(200, json={"ok": 1, "result": {"file_path": FILE_PATH}}),
+        httpx.Response(202, json={"ok": True, "result": {"file_path": FILE_PATH}}),
+        httpx.Response(204),
+    ],
+)
+def test_an_answer_of_get_file_without_a_usable_file_path_is_a_plain_error(
+    answer: httpx.Response,
+) -> None:
+    script = Script(answer, file_bytes())
+    with pytest.raises(TelegramError, match="unexpected answer") as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert len(script.requests) == 1
+
+
+UNSAFE_PATHS = [
+    "https://evil.example/x",
+    "//evil.example/x",
+    "http:evil.example/x",
+    "@evil.example/x",
+    "/photos/file_1.jpg",
+    "/",
+    "../x",
+    "photos/../../bot/getMe",
+    "photos/..",
+    "..",
+    ".",
+    "photos/./file_1.jpg",
+    "photos//file_1.jpg",
+    "photos/",
+    "photos\\file_1.jpg",
+    "\\\\evil.example\\x",
+    "photos/file_1.jpg?x=1",
+    "photos/file_1.jpg#top",
+    "photos/file 1.jpg",
+    " photos/file_1.jpg",
+    "photos/file_1.jpg ",
+    "photos/file_1.jpg\n",
+    "photos/file_1.jpg\r\nHost: evil.example",
+    "photos/file_1.jpg\x00",
+    "photos/file_1.jpg\x7f",
+    "photos/file\x1f1.jpg",
+    "photos/%2e%2e/x",
+    "photos/file_1.jpg%00",
+    "photos/f\xe9.jpg",
+    "photos/file:1.jpg",
+    "photos/file;1.jpg",
+]
+
+
+@pytest.mark.parametrize("path", UNSAFE_PATHS)
+def test_a_file_path_that_could_leave_the_file_address_is_refused_before_a_download(
+    path: str,
+) -> None:
+    script = Script(file_info(path), file_bytes())
+    with pytest.raises(TelegramError, match="unexpected answer") as caught:
+        script.client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert str(caught.value) == "unexpected answer from Telegram (HTTP 200)"
+    assert len(script.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["photos/file_1.jpg", "animations/file_0.mp4", "documents/file_12.pdf", "a-b_c.d/E.9", ".x"],
+)
+def test_a_file_path_of_letters_digits_and_a_few_signs_is_loaded_as_it_is(path: str) -> None:
+    script = Script(file_info(path), file_bytes())
+    script.client.load_file("AgAD")
+    assert str(script.requests[1].url) == f"https://api.telegram.org/file/bot{TOKEN}/{path}"
+
+
+# Loading: no redirect is followed, whatever the httpx client was built with
+
+REDIRECT = httpx.Response(302, headers={"Location": "https://evil.example/steal"})
+
+
+def following_client(script: Script) -> TelegramClient:
+    http = httpx.Client(transport=httpx.MockTransport(script), follow_redirects=True)
+    return TelegramClient(http, TOKEN, sleep=script.sleeps.append)
+
+
+@pytest.mark.parametrize("answer", [REDIRECT, httpx.Response(307, headers={"Location": "/x"})])
+def test_a_redirect_of_get_file_is_a_plain_error_and_no_second_request_is_made(
+    answer: httpx.Response,
+) -> None:
+    script = Script(answer, file_info(), file_bytes())
+    client = following_client(script)
+    with pytest.raises(TelegramError, match="HTTP 30") as caught:
+        client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert len(script.requests) == 1
+    assert script.sleeps == []
+
+
+@pytest.mark.parametrize("answer", [REDIRECT, httpx.Response(301, headers={"Location": "/x"})])
+def test_a_redirect_of_the_download_is_a_plain_error_and_no_second_request_is_made(
+    answer: httpx.Response,
+) -> None:
+    script = Script(file_info(), answer, file_bytes(), file_bytes())
+    client = following_client(script)
+    with pytest.raises(TelegramError, match="HTTP 30") as caught:
+        client.load_file("AgAD")
+    assert plain_error(caught.value)
+    assert len(script.requests) == 2
+    assert {request.url.host for request in script.requests} == {"api.telegram.org"}
+    assert script.sleeps == []
+
+
+def test_a_redirect_is_no_different_with_a_client_that_follows_none() -> None:
+    script = Script(file_info(), REDIRECT, file_bytes())
+    with pytest.raises(TelegramError, match="HTTP 302"):
+        script.client.load_file("AgAD")
+    assert len(script.requests) == 2
+
+
+def test_a_redirect_after_send_message_is_an_unexpected_answer_with_a_following_client() -> None:
+    script = Script(REDIRECT, sent_message())
+    with pytest.raises(TelegramError, match="HTTP 302"):
+        following_client(script).send_message(1, "hi")
+    assert len(script.requests) == 1
+
+
+# Loading: the memory is bounded
+
+
+def test_the_limit_of_a_file_is_20_mib() -> None:
+    assert MAX_FILE_BYTES == 20 * 1024 * 1024
+
+
+def test_a_file_of_exactly_the_limit_is_loaded() -> None:
+    body = Chunks(20)
+    script = Script(file_info(), httpx.Response(200, stream=body))
+    assert len(script.client.load_file("AgAD")) == MAX_FILE_BYTES
+    assert body.read == 20
+
+
+def test_a_file_one_byte_over_the_limit_is_file_too_large() -> None:
+    answer = httpx.Response(200, content=b"x" * (MAX_FILE_BYTES + 1))
+    script = Script(file_info(), answer)
+    with pytest.raises(FileTooLargeError) as caught:
+        script.client.load_file("AgAD")
+    assert caught.value.error_code is None
+    assert "20 MiB" in str(caught.value)
+    assert script.sleeps == []
+
+
+def test_an_endless_body_is_cut_off_after_the_limit_and_is_file_too_large() -> None:
+    body = Chunks(None)
+    script = Script(file_info(), httpx.Response(200, stream=body))
+    with pytest.raises(FileTooLargeError):
+        script.client.load_file("AgAD")
+    assert body.read == 21  # the 21st MiB is the first that goes over the limit
+
+
+def test_the_error_body_of_a_download_is_not_read() -> None:
+    body = Chunks(None)
+    script = Script(file_info(), httpx.Response(404, stream=body))
+    with pytest.raises(FileRefusedError):
+        script.client.load_file("AgAD")
+    assert body.read == 0
+
+
+# Loading: the token stays out of everything, for both requests
+
+
+@pytest.mark.parametrize("name", NETWORK_FAILURES)
+@pytest.mark.parametrize("step", [0, 1])
+def test_a_failed_load_holds_no_token_and_no_chained_error(name: str, step: int) -> None:
+    request = httpx.Request("GET", FILE_URL)
+    failure = NETWORK_FAILURES[name](request)
+    steps: list[Answer] = [failure] * 4 if step == 0 else [file_info(), *[failure] * 4]
+    script = Script(*steps)
+    with pytest.raises(TelegramError) as caught:
+        script.client.load_file("AgAD")
+    printed = everything_printed(caught.value, script.client)
+    assert TOKEN not in printed
+    assert "123456" not in printed
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        [error_answer(400, 400, f"Bad Request: bot{TOKEN} is odd")],
+        [error_answer(400, 400, f"Bad Request: file is too big for bot{TOKEN}")],
+        [httpx.Response(200, text=f"echo {TOKEN}")],
+        [file_info(f"{TOKEN}/x")],
+        [file_info(), httpx.Response(404, text=f"gone {TOKEN}")],
+        [file_info(), httpx.Response(200, headers={"Content-Encoding": TOKEN}, content=b"")],
+        [file_info(), REDIRECT],
+        [file_info(), httpx.Response(500, text=TOKEN)],
+    ],
+)
+def test_an_error_answer_of_a_load_keeps_the_token_out(answers: list[httpx.Response]) -> None:
+    script = Script(*answers, *[server_error()] * 4)
+    with pytest.raises(TelegramError) as caught:
+        script.client.load_file("AgAD")
+    printed = everything_printed(caught.value, script.client)
+    assert TOKEN not in printed
+    assert "123456" not in printed
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+
+
+def test_the_token_in_a_description_is_hidden_for_a_file_error_as_well() -> None:
+    script = Script(error_answer(400, 400, f"bad bot{TOKEN} here"))
+    with pytest.raises(FileRefusedError) as caught:
+        script.client.load_file("AgAD")
+    assert caught.value.description == "bad bot[token] here"

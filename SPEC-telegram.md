@@ -6,7 +6,7 @@ Status: approved by the owner on 2026-12-10 ("ja"). Module of [SPEC.md](SPEC.md)
 
 One small client for the Telegram Bot API, so that the rest of Taaada never builds a request to
 Telegram itself. Version 1 sends messages to a channel, which is all `announce-release` needs.
-Fetching updates came with `relay` and loading files comes with `pictures`.
+Fetching updates came with `relay`, loading files with `pictures`.
 
 Written against Bot API 10.5 (2026-11-22), with plain HTTP calls through `httpx`
 ([ADR 0002](docs/adr/0002-stack.md)).
@@ -23,6 +23,14 @@ Written against Bot API 10.5 (2026-11-22), with plain HTTP calls through `httpx`
 - `client.get_updates(offset, timeout, allowed_updates) -> list[dict]`: one long poll of
   `getUpdates`, added for `relay` (SPEC-relay.md). Its request may take 10 seconds longer than
   `timeout`; it repeats under rules 6 and 7 and fails as in rule 8.
+- `client.load_file(file_id) -> bytes`: the file, held in memory (`getFile`, then
+  `/file/bot<token>/<file_path>`; at most `MAX_FILE_BYTES`, 20 MiB). Three outcomes by type:
+  `FileTooLargeError` (Telegram will not hand it out because it is too big, or the body goes over
+  the limit), `FileRefusedError` (any other 4xx but 429), and a plain `TelegramError` (not yet
+  possible). Both are `TelegramError`s. No redirect is followed, a `file_path` that could leave
+  `/file/bot<token>/` is refused, the repeats are those of 6 and 7 (2026-12-15,
+  SPEC-pictures.md rules 9 and 14 to 16). The text "file is too big" is reported for the Bot API,
+  not tried.
 
 ## Behaviour
 
@@ -70,8 +78,8 @@ preview is asked for, and `disable_notification` when silent.
 
 ## Out of scope (deferred)
 
-- `getFile`, editing and deleting messages: version 3 and later (`getUpdates` is built, for
-  `relay`).
+- Editing and deleting messages. (`getUpdates` came with version 2, loading a file with
+  version 3.)
 - Pictures, polls, buttons, spoilers, custom emoji, Telegram's time tag.
 - Sending faster than one message per second to a chat: Telegram's FAQ advises against it, and
   `announce-release` waits between parts.

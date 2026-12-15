@@ -4,11 +4,12 @@ import html
 import re
 from html.parser import HTMLParser
 
+import httpx
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from taaada.split import Block, Run, Style
-from taaada.telegram import formatted_stretches, render
+from taaada.telegram import TelegramClient, TelegramError, formatted_stretches, render
 
 FAST = settings(max_examples=200, deadline=None, derandomize=True, database=None)
 
@@ -150,3 +151,76 @@ def test_formatted_stretches_is_the_number_of_opening_tags_in_the_rendered_text(
     parser.feed(render(blocks))
     parser.close()
     assert formatted_stretches(blocks) == parser.count
+
+
+SAFE_SEGMENT = st.from_regex(r"[A-Za-z0-9_.\-]{1,12}", fullmatch=True).filter(
+    lambda segment: segment not in (".", "..")
+)
+SAFE_PATHS = st.lists(SAFE_SEGMENT, min_size=1, max_size=4).map("/".join)
+ANY_PATHS = st.lists(
+    st.sampled_from(
+        [
+            "a",
+            "b.jpg",
+            ".",
+            "..",
+            "",
+            "/",
+            "\\",
+            "?",
+            "#",
+            "%2e",
+            "%",
+            " ",
+            "\n",
+            "\x00",
+            "@",
+            "\xe9",
+        ]
+    ),
+    max_size=8,
+).map("".join)
+FAKE_TOKEN = "123456:TEST-not-a-real-token"
+
+
+def load(path: str) -> tuple[list[httpx.Request], bytes | TelegramError]:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.method == "POST":
+            result = {"file_path": path}
+            return httpx.Response(200, json={"ok": True, "result": result})
+        return httpx.Response(200, content=b"data")
+
+    http = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    client = TelegramClient(http, FAKE_TOKEN, sleep=lambda seconds: None)
+    try:
+        return requests, client.load_file("id")
+    except TelegramError as error:
+        return requests, error
+
+
+@FAST
+@given(path=SAFE_PATHS)
+def test_a_path_of_safe_segments_is_always_loaded_from_under_the_file_address(path: str) -> None:
+    requests, outcome = load(path)
+    assert outcome == b"data"
+    assert str(requests[1].url) == f"https://api.telegram.org/file/bot{FAKE_TOKEN}/{path}"
+
+
+@FAST
+@given(path=ANY_PATHS)
+def test_whatever_the_path_a_download_never_leaves_the_file_address(path: str) -> None:
+    requests, outcome = load(path)
+    assert len(requests) in (1, 2)
+    for request in requests[1:]:
+        assert request.url.host == "api.telegram.org"
+        assert request.url.scheme == "https"
+        assert request.url.query == b""
+        assert request.url.fragment == ""
+        prefix = f"/file/bot{FAKE_TOKEN}/"
+        assert request.url.path.startswith(prefix)
+        assert ".." not in request.url.path.split("/")
+        assert request.url.path[len(prefix) :] == path
+    assert (len(requests) == 2) == (outcome == b"data")

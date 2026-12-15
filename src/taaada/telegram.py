@@ -1,5 +1,6 @@
 """A small client for the Telegram Bot API, and the blocks of `split` as Telegram's HTML style."""
 
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -169,12 +170,46 @@ class TelegramError(Exception):
         self.description = description
 
 
+class FileTooLargeError(TelegramError):
+    """Telegram will not hand out the file because it is too big: over the 20 MB a bot may
+    load, or a body that went over `MAX_FILE_BYTES`. The caller counts it as too large for
+    every network, and repeating it changes nothing."""
+
+
+class FileRefusedError(TelegramError):
+    """Telegram refuses the file for good for another reason (a 4xx other than 429, for
+    example an unknown or expired `file_id`). Repeating it changes nothing. Any other
+    `TelegramError` from loading a file is "not yet possible": a network error, a timeout, a
+    5xx, a 429 after the repeats, or an answer that cannot be used."""
+
+
+MAX_FILE_BYTES = 20 * 1024 * 1024
+"""Bytes of a file that are read. Telegram documents 20 MB as the most a bot may load; this
+is 20 MiB, so a body is never cut short, and a body above it is cut off while it is read, so
+the memory held stays near the limit (a body may overshoot it by one network chunk)."""
+
+_FILE_PATH = re.compile(r"[A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*")
+"""A file path as Telegram makes them (`photos/file_1.jpg`): segments of letters, digits and
+`_ . -` between single slashes. Anything else could change the address that holds the token."""
+
+
+def _safe_file_path(path: str) -> bool:
+    """True when `path` stays under `/file/bot<token>/` once it is added to the address: no
+    absolute address, no leading or double slash, no `.` or `..` segment, no backslash, query,
+    fragment, percent sign, white space, control or other character outside the list."""
+    return _FILE_PATH.fullmatch(path) is not None and not any(
+        segment in (".", "..") for segment in path.split("/")
+    )
+
+
 @dataclass(frozen=True)
 class _Reply:
-    """An answer of Telegram: the HTTP status and the JSON object in its body, if any."""
+    """An answer of Telegram: the HTTP status and the JSON object in its body, if any. For a
+    download, `content` is the body of a 200."""
 
     status: int
     data: dict[str, object] | None
+    content: bytes = b""
 
     @property
     def retry_after(self) -> int | None:
@@ -203,8 +238,29 @@ def _read(response: httpx.Response) -> _Reply:
     return _Reply(response.status_code, data if isinstance(data, dict) else None)
 
 
+class _Encoded(Exception):
+    """A file body that says it is compressed; only its name is ever shown."""
+
+
+def _read_file(response: httpx.Response) -> _Reply:
+    """The status of a download and, for a 200, its body, read in chunks and given up as soon as
+    it goes over `MAX_FILE_BYTES` (the content is then longer than the limit, by less than one
+    chunk). The body of any other status is not read."""
+    if response.status_code != 200:
+        return _Reply(response.status_code, None)
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise _Encoded
+    content = bytearray()
+    for chunk in response.iter_bytes():
+        content += chunk
+        if len(content) > MAX_FILE_BYTES:
+            break
+    return _Reply(200, None, bytes(content))
+
+
 class TelegramClient:
-    """Sends messages through the Bot API, with an `httpx.Client` and the bot's token."""
+    """Sends messages and loads files through the Bot API, with an `httpx.Client` and the bot's
+    token."""
 
     def __init__(
         self,
@@ -229,7 +285,7 @@ class TelegramClient:
         reason: str
         repeatable = False
         try:
-            response = self._http.post(url, json=body, timeout=timeout)
+            response = self._http.post(url, json=body, timeout=timeout, follow_redirects=False)
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             reason = type(error).__name__
             repeatable = True
@@ -237,6 +293,26 @@ class TelegramClient:
             reason = type(error).__name__
         else:
             return _read(response)
+        return _NoAnswer(reason, repeatable)
+
+    def _get_file(self, path: str) -> _Reply | _NoAnswer:
+        """One download, with the same care as `_post`: no redirect is followed and no `httpx`
+        error gets out."""
+        url = f"{API}/file/bot{self._token}/{path}"
+        try:
+            with self._http.stream(
+                "GET",
+                url,
+                headers={"Accept-Encoding": "identity"},
+                timeout=TIMEOUT,
+                follow_redirects=False,
+            ) as response:
+                reply = _read_file(response)
+        except Exception as error:
+            reason = type(error).__name__
+            repeatable = isinstance(error, httpx.ConnectError | httpx.ConnectTimeout)
+        else:
+            return reply
         return _NoAnswer(reason, repeatable)
 
     def _error(self, reply: _Reply) -> TelegramError:
@@ -253,13 +329,16 @@ class TelegramClient:
     def _post_with_repeats(
         self, method: str, body: dict[str, object], timeout: float = TIMEOUT
     ) -> _Reply:
+        return self._with_repeats(lambda: self._post(method, body, timeout))
+
+    def _with_repeats(self, send: Callable[[], _Reply | _NoAnswer]) -> _Reply:
         """The answer to a request, repeated where that is safe: after the `retry_after`
         Telegram names (at most 3 times, none above 60 s), and after 2, 4 and 8 s when it could
         not connect or answered 5xx. A timeout after the request was sent is not repeated."""
         waited = 0
         backed_off = 0
         while True:
-            reply = self._post(method, body, timeout)
+            reply = send()
             if isinstance(reply, _NoAnswer):
                 if not reply.repeatable or backed_off == len(BACKOFF):
                     raise TelegramError(f"could not reach Telegram: {reply.reason}")
@@ -326,3 +405,43 @@ class TelegramClient:
         if isinstance(result, list) and all(isinstance(item, dict) for item in result):
             return result
         raise TelegramError(f"unexpected answer from Telegram (HTTP {reply.status})")
+
+    def _file_error(self, reply: _Reply) -> TelegramError:
+        """The error for a request for a file that failed: a 4xx other than 429 is a refusal
+        for good, told from "too big" by its text; anything else may pass."""
+        error = self._error(reply)
+        code = error.error_code
+        if code is None or not 400 <= code < 500 or code == 429:
+            return error
+        # Reported for the Bot API, not tried: 400 "Bad Request: file is too big".
+        text = error.description
+        too_big = text is not None and ("too big" in text.lower() or "too large" in text.lower())
+        kind = FileTooLargeError if too_big else FileRefusedError
+        return kind(str(error), error_code=code, description=error.description)
+
+    def load_file(self, file_id: str) -> bytes:
+        """The bytes of the file `file_id` names: `getFile`, then the file itself, held in memory.
+
+        Raises `FileTooLargeError` when Telegram will not hand the file out because it is too big
+        or the body is over `MAX_FILE_BYTES`, `FileRefusedError` when it refuses it for good
+        for another reason (a 4xx other than 429), and `TelegramError` itself when it is not
+        possible yet (no answer, 5xx, 429 after the repeats, an answer that cannot be used, a
+        redirect, a `file_path` that is not safe). No error holds the token or an address.
+        """
+        reply = self._post_with_repeats("getFile", {"file_id": file_id})
+        data = reply.data
+        if reply.status >= 400 or (data is not None and data.get("ok") is False):
+            raise self._file_error(reply)
+        ok = reply.status == 200 and data is not None and data.get("ok") is True
+        result = data.get("result") if ok and data is not None else None
+        path = result.get("file_path") if isinstance(result, dict) else None
+        if not isinstance(path, str) or not _safe_file_path(path):
+            raise TelegramError(f"unexpected answer from Telegram (HTTP {reply.status})")
+        download = self._with_repeats(lambda: self._get_file(path))
+        if download.status >= 400:
+            raise self._file_error(download)
+        if len(download.content) > MAX_FILE_BYTES:
+            raise FileTooLargeError(f"the file is larger than {MAX_FILE_BYTES // 1024 // 1024} MiB")
+        if download.status != 200:
+            raise TelegramError(f"unexpected answer from Telegram (HTTP {download.status})")
+        return download.content

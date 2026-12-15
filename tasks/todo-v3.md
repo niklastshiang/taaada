@@ -35,7 +35,9 @@ A task is not briefed before its dependencies are done and reviewed.
     their test files.
   - Note: the cut happens on the caption's text and entities before `read` builds blocks;
     UTF-16 offsets of the entities are already turned into code points there.
-- [ ] **pictures-2: `telegram` loads a file** (S)
+- [x] **pictures-2: `telegram` loads a file** (S): done 2026-12-15; `TelegramClient.load_file`
+  with `FileTooLargeError`, `FileRefusedError` and a plain `TelegramError`, at most 20 MiB,
+  no redirect on any request, a `file_path` that stays under `/file/bot<token>/`.
   - Acceptance: rule 9 and *Behaviour that keeps it safe*, 2. `getFile` with the `file_id`,
     then the bytes from `/file/bot<token>/<file_path>`, held in memory; a file Telegram refuses
     (over 20 MB, unknown id) is an error the caller can tell from a network failure. The token
