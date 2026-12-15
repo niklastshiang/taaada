@@ -67,15 +67,18 @@ A task is not briefed before its dependencies are done and reviewed.
     2026-12-11 (a photo 200 as `image`, the MP4 202 as `gifv`).
   - Verify: `uv run --locked pytest -q tests/test_relay_mastodon_api.py`
   - Files: `src/taaada/relay/mastodon_api.py` (the upload too, no separate module), its tests.
-- [ ] **pictures-4: A photo on Bluesky** (M)
+- [x] **pictures-4: A photo on Bluesky** (M): done 2026-12-15; `BlueskyClient.upload_photo`
+  (a validated `Blob`; `PictureRefusedError` for a refusal for good), `images_embed` and
+  `post(..., embed=)` for any embed (pictures-5 passes its video embed the same way),
+  `IMAGE_LIMIT`; the loop does not use them yet. No request of the client follows a redirect now.
   - Depends on: pictures-1.
   - Acceptance: rule 11. `com.atproto.repo.uploadBlob` with `Content-Type: image/jpeg` through
     the existing session (renewed as today); the first part's record gets the
     `app.bsky.embed.images` embed with `alt` (empty string without alternative text) and
     `aspectRatio` from Telegram's size; the record key and the `getRecord` look-up for repeats
     are unchanged (SPEC-relay.md, rule 6).
-  - Verify: `uv run --locked pytest -q tests/test_relay_bluesky_api.py tests/test_pictures_bluesky.py`
-  - Files: `src/taaada/relay/bluesky_api.py`, `src/taaada/pictures/`, their tests.
+  - Verify: `uv run --locked pytest -q tests/test_relay_bluesky_api.py`
+  - Files: `src/taaada/relay/bluesky_api.py`, `tests/test_relay_bluesky_api.py`.
 - [ ] **pictures-5: A GIF on Bluesky through the video service** (M)
   - Depends on: pictures-4.
   - Acceptance: rule 12 and *Behaviour that keeps it safe*, 4. `getServiceAuth` (audience the

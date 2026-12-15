@@ -1,6 +1,7 @@
 """Tests for `relay.bluesky_api`: TIDs, record keys and the client, against a mock transport."""
 
 import json
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
@@ -10,7 +11,17 @@ import httpx
 import pytest
 
 from taaada.relay.bluesky import BlueskyPart
-from taaada.relay.bluesky_api import BlueskyClient, BlueskyError, Ref, record_key, tid
+from taaada.relay.bluesky_api import (
+    IMAGE_LIMIT,
+    Blob,
+    BlueskyClient,
+    BlueskyError,
+    PictureRefusedError,
+    Ref,
+    images_embed,
+    record_key,
+    tid,
+)
 
 PASSWORD = "TEST-app-password-not-real"  # obviously fake; no test reaches the network
 ACCESS = "TEST-access-jwt-1"
@@ -695,3 +706,522 @@ def test_an_answer_without_uri_and_cid_is_unexpected_with_message_and_status() -
             call()
         assert str(caught.value) == "unexpected answer from Bluesky (HTTP 200)"
         assert caught.value.status == 200
+
+
+# pictures: uploadBlob, the blob in the answer and the images embed
+
+CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"
+PHOTO = b"\xff\xd8\xffTEST-PHOTO-BYTES-NOT-REAL\x00\x01" * 20
+UPLOAD = "com.atproto.repo.uploadBlob"
+BLOB = Blob(CID, "image/jpeg", 1234)
+
+
+def blob_json(**changes: object) -> dict[str, object]:
+    blob: dict[str, object] = {
+        "$type": "blob",
+        "ref": {"$link": CID},
+        "mimeType": "image/jpeg",
+        "size": 1234,
+    }
+    blob.update(changes)
+    return blob
+
+
+def uploaded(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, json={"blob": blob_json()})
+
+
+def on_upload(answer: Handler) -> Handler:
+    """Answers uploadBlob with `answer`; every other call is a created post."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return answer(request) if request.url.path.endswith(UPLOAD) else created(request)
+
+    return handler
+
+
+def uploads(seen: list[httpx.Request]) -> list[httpx.Request]:
+    return [r for r in seen if r.url.path.endswith(UPLOAD)]
+
+
+def test_the_image_limit_is_two_million_bytes() -> None:
+    assert IMAGE_LIMIT == 2_000_000
+
+
+def test_upload_sends_the_raw_bytes_to_the_pds_with_the_session() -> None:
+    client, seen = make(route(uploaded))
+    assert client.upload_photo(PHOTO) == BLOB
+    request = seen[-1]
+    assert request.method == "POST"
+    assert str(request.url) == f"{PDS}/xrpc/{UPLOAD}"
+    assert request.content == PHOTO
+    assert request.headers["Content-Type"] == "image/jpeg"
+    assert request.headers["Authorization"] == f"Bearer {ACCESS}"
+    assert request.extensions["timeout"] == dict.fromkeys(
+        ("connect", "read", "write", "pool"), 30.0
+    )
+    assert [r.url.path.rsplit(".", 1)[-1] for r in seen] == ["createSession", "uploadBlob"]
+
+
+def test_the_upload_headers_are_spelled_as_usual() -> None:
+    client, seen = make(route(uploaded))
+    client.upload_photo(PHOTO)
+    raw = dict(seen[-1].headers.raw)
+    assert raw[b"Content-Type"] == b"image/jpeg"
+    assert raw[b"Authorization"] == f"Bearer {ACCESS}".encode()
+
+
+def test_upload_does_not_check_the_size() -> None:
+    client, seen = make(route(uploaded))
+    client.upload_photo(b"x" * (IMAGE_LIMIT + 1))
+    assert len(seen[-1].content) == IMAGE_LIMIT + 1
+
+
+def test_the_blob_for_the_record_has_the_four_values_only() -> None:
+    answer = {
+        "blob": blob_json(extra="x", ref={"$link": CID, "other": 1}, size=99),
+        "other": "y",
+    }
+    client, _ = make(route(lambda r: httpx.Response(200, json=answer)))
+    blob = client.upload_photo(PHOTO)
+    assert blob.record() == {
+        "$type": "blob",
+        "ref": {"$link": CID},
+        "mimeType": "image/jpeg",
+        "size": 99,
+    }
+
+
+@pytest.mark.parametrize(
+    "mime", ["image/png", "image/webp", "image/svg+xml", "image/vnd.microsoft.icon"]
+)
+def test_other_image_types_are_taken(mime: str) -> None:
+    client, _ = make(route(lambda r: httpx.Response(200, json={"blob": blob_json(mimeType=mime)})))
+    assert client.upload_photo(PHOTO).mime_type == mime
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {},
+        {"blob": None},
+        {"blob": "x"},
+        {"blob": [blob_json()]},
+        {"blob": blob_json(**{"$type": "other"})},
+        {"blob": blob_json(**{"$type": None})},
+        {"blob": {k: v for k, v in blob_json().items() if k != "$type"}},
+        {"blob": blob_json(ref=None)},
+        {"blob": blob_json(ref="bafy")},
+        {"blob": blob_json(ref={})},
+        {"blob": blob_json(ref={"$link": 5})},
+        {"blob": blob_json(ref={"$link": ""})},
+        {"blob": blob_json(ref={"$link": "not a cid"})},
+        {
+            "blob": blob_json(
+                ref={"$link": "Bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxq"}
+            )
+        },
+        {"blob": blob_json(ref={"$link": "bafkrei\nhdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevt"})},
+        {"blob": blob_json(ref={"$link": "bafkrei/../x" + "a" * 40})},
+        {"blob": blob_json(ref={"$link": "bafy"})},
+        {"blob": blob_json(ref={"$link": "b" + "a" * 200})},
+        {"blob": blob_json(ref={"$link": "q" + CID[1:]})},
+        {"blob": {k: v for k, v in blob_json().items() if k != "mimeType"}},
+        {"blob": blob_json(mimeType=None)},
+        {"blob": blob_json(mimeType=5)},
+        {"blob": blob_json(mimeType="video/mp4")},
+        {"blob": blob_json(mimeType="imagejpeg")},
+        {"blob": blob_json(mimeType="image/")},
+        {"blob": blob_json(mimeType="application/image/x")},
+        {"blob": blob_json(mimeType=" image/jpeg")},
+        {"blob": blob_json(mimeType="image/jpeg\n")},
+        {"blob": blob_json(mimeType="image/jpeg; charset=x")},
+        {"blob": {k: v for k, v in blob_json().items() if k != "size"}},
+        {"blob": blob_json(size=0)},
+        {"blob": blob_json(size=-5)},
+        {"blob": blob_json(size=True)},
+        {"blob": blob_json(size="5")},
+        {"blob": blob_json(size=1.5)},
+        {"blob": blob_json(size=None)},
+        ["blob"],
+    ],
+)
+def test_an_unusable_blob_is_an_unexpected_answer_to_try_again(answer: object) -> None:
+    client, seen = make(route(lambda r: httpx.Response(200, json=answer)))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    error = caught.value
+    assert type(error) is BlueskyError
+    assert error.retryable is True
+    assert error.status == 200
+    assert str(error) == "unexpected answer from Bluesky (HTTP 200)"
+    assert len(uploads(seen)) == 1
+
+
+def test_an_answer_that_is_not_json_is_an_unexpected_answer_to_try_again() -> None:
+    client, _ = make(route(lambda r: httpx.Response(200, text="<html>")))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    assert type(caught.value) is BlueskyError
+    assert caught.value.retryable is True
+
+
+# the session during an upload
+
+
+def renewing(status: int) -> tuple[BlueskyClient, list[httpx.Request]]:
+    def on_call(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("refreshSession"):
+            return httpx.Response(200, json=session(ACCESS2, REFRESH2))
+        if request.headers["Authorization"] == f"Bearer {ACCESS}":
+            return httpx.Response(status, json={"error": "ExpiredToken"})
+        return uploaded(request)
+
+    return make(route(on_call))
+
+
+@pytest.mark.parametrize("status", [400, 401])
+def test_an_expired_token_is_renewed_and_the_whole_file_is_sent_again(status: int) -> None:
+    client, seen = renewing(status)
+    assert client.upload_photo(PHOTO) == BLOB
+    sent = uploads(seen)
+    assert [r.headers["Authorization"] for r in sent] == [f"Bearer {ACCESS}", f"Bearer {ACCESS2}"]
+    assert [r.content for r in sent] == [PHOTO, PHOTO]
+    assert all(r.headers["Content-Type"] == "image/jpeg" for r in sent)
+    assert [r.url.path.rsplit(".", 1)[-1] for r in seen].count("refreshSession") == 1
+
+
+def test_a_session_that_is_still_expired_after_the_renewal_is_not_a_refusal() -> None:
+    def on_call(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("refreshSession"):
+            return httpx.Response(200, json=session(ACCESS2, REFRESH2))
+        return httpx.Response(400, json={"error": "ExpiredToken"})
+
+    client, seen = make(route(on_call))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    error = caught.value
+    assert type(error) is BlueskyError
+    assert (error.status, error.reason, error.retryable) == (400, "ExpiredToken", False)
+    assert len(uploads(seen)) == 2
+
+
+@pytest.mark.parametrize(
+    ("status", "name"),
+    [
+        (401, "AuthenticationRequired"),
+        (401, "InvalidToken"),
+        (400, "InvalidToken"),
+        (401, "AuthMissing"),
+        (401, "Whatever"),
+        (400, "AuthenticationRequired"),
+        (400, "AuthMissing"),
+    ],
+)
+def test_an_invalid_session_is_not_a_refusal_of_the_picture(status: int, name: str) -> None:
+    client, seen = make(route(on_upload(lambda r: httpx.Response(status, json={"error": name}))))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    error = caught.value
+    assert type(error) is BlueskyError
+    assert (error.status, error.reason, error.retryable) == (status, name, False)
+    assert len(uploads(seen)) == 1
+
+
+def test_a_login_that_is_refused_during_an_upload_is_not_a_refusal_of_the_picture() -> None:
+    client, seen = make(lambda r: httpx.Response(400, json={"error": "AuthFactorTokenRequired"}))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    assert type(caught.value) is BlueskyError
+    assert seen[-1].url.path.endswith("createSession")
+
+
+# refused for good, or not yet possible
+
+
+@pytest.mark.parametrize("size", [1, 2, 2_000_000])
+def test_the_smallest_blob_size_is_one(size: int) -> None:
+    client, _ = make(route(lambda r: httpx.Response(200, json={"blob": blob_json(size=size)})))
+    assert client.upload_photo(PHOTO).size == size
+
+
+def test_a_refusal_after_the_renewal_is_still_a_refusal_of_the_picture() -> None:
+    def on_call(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("refreshSession"):
+            return httpx.Response(200, json=session(ACCESS2, REFRESH2))
+        if request.headers["Authorization"] == f"Bearer {ACCESS}":
+            return httpx.Response(400, json={"error": "ExpiredToken"})
+        return httpx.Response(413, json={"error": "PayloadTooLarge"})
+
+    client, seen = make(route(on_call))
+    with pytest.raises(PictureRefusedError) as caught:
+        client.upload_photo(PHOTO)
+    assert (caught.value.status, caught.value.retryable) == (413, False)
+    assert len(uploads(seen)) == 2
+
+
+def failed_upload(
+    status: int, headers: dict[str, str] | None = None, body: object = None
+) -> tuple[BlueskyError, list[httpx.Request]]:
+    payload = {"error": "Nope"} if body is None else body
+    client, seen = make(
+        route(on_upload(lambda r: httpx.Response(status, json=payload, headers=headers)))
+    )
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    return caught.value, seen
+
+
+@pytest.mark.parametrize("status", [400, 403, 404, 405, 413, 415, 422, 499])
+def test_a_4xx_on_the_upload_refuses_the_picture_for_good(status: int) -> None:
+    error, seen = failed_upload(status, {"Retry-After": "5"})
+    assert isinstance(error, PictureRefusedError)
+    assert isinstance(error, BlueskyError)
+    assert (error.status, error.reason, error.retryable) == (status, "Nope", False)
+    assert error.retry_after is None
+    assert str(error) == f"Bluesky answered {status}: Nope"
+    assert len(uploads(seen)) == 1
+
+
+def test_a_refusal_without_a_name_is_still_a_refusal() -> None:
+    error, _ = failed_upload(400, body={"message": "x"})
+    assert isinstance(error, PictureRefusedError)
+    assert error.reason is None
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 599])
+def test_a_5xx_on_the_upload_is_not_yet_possible(status: int) -> None:
+    error, seen = failed_upload(status)
+    assert type(error) is BlueskyError
+    assert (error.status, error.retryable) == (status, True)
+    assert len(uploads(seen)) == 1
+
+
+def test_a_429_on_the_upload_is_not_yet_possible_with_its_wait() -> None:
+    error, seen = failed_upload(429, {"Retry-After": "12"})
+    assert type(error) is BlueskyError
+    assert (error.status, error.retryable, error.retry_after) == (429, True, 12.0)
+    assert len(uploads(seen)) == 1
+
+
+@pytest.mark.parametrize(
+    "raised", [httpx.ConnectError("boom"), httpx.ReadTimeout("slow"), RuntimeError("odd")]
+)
+def test_a_network_failure_on_the_upload_is_not_yet_possible_and_not_chained(
+    raised: Exception,
+) -> None:
+    attempts: list[int] = []
+
+    def fail(request: httpx.Request) -> httpx.Response:
+        attempts.append(1)
+        raise raised
+
+    client, _ = make(route(on_upload(fail)))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    error = caught.value
+    assert type(error) is BlueskyError
+    assert (error.status, error.retryable, error.reason) == (None, True, type(raised).__name__)
+    assert error.__cause__ is None
+    assert error.__suppress_context__ or error.__context__ is None
+    assert len(attempts) == 1
+
+
+def test_the_other_calls_do_not_make_picture_refusals() -> None:
+    client, _ = make(route(lambda r: httpx.Response(400, json={"error": "InvalidRequest"})))
+    with pytest.raises(BlueskyError) as caught:
+        client.post(PART, "t", "k", None, None)
+    assert type(caught.value) is BlueskyError
+
+
+# secrets and bytes
+
+
+def test_no_upload_error_holds_a_secret_the_file_or_the_raw_answer() -> None:
+    marker = "RAW-ANSWER-MARKER"
+    echoing = {
+        "error": f"bad {PASSWORD} {ACCESS} {REFRESH}",
+        "message": f"{marker} {PASSWORD}",
+    }
+    cases = [failed_upload(status, body=echoing)[0] for status in (400, 413, 429, 500)]
+    client, _ = make(route(on_upload(lambda r: httpx.Response(200, text=f"{marker} {ACCESS}"))))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    cases.append(caught.value)
+    client, _ = make(
+        route(on_upload(lambda r: httpx.Response(200, json={"blob": blob_json(size=0)})))
+    )
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    cases.append(caught.value)
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"boom {ACCESS} {PHOTO[3:20].decode('latin-1')}")
+
+    client, _ = make(route(on_upload(refused)))
+    with pytest.raises(BlueskyError) as caught:
+        client.upload_photo(PHOTO)
+    cases.append(caught.value)
+    assert any(isinstance(case, PictureRefusedError) for case in cases)
+    for error in cases:
+        text = everything_about(error) + "".join(traceback.format_exception(error))
+        for secret in (*SECRETS, marker, PHOTO.decode("latin-1")[3:20], repr(PHOTO)[:30]):
+            assert secret not in text
+        assert error.__cause__ is None
+        assert error.__suppress_context__ or error.__context__ is None
+
+
+# redirects
+
+
+@pytest.mark.parametrize("step", ["login", "upload", "post", "find", "refresh"])
+def test_no_request_with_a_credential_follows_a_redirect(step: str) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        path = request.url.path
+        if path.endswith("createSession") and step != "login":
+            return httpx.Response(200, json=session())
+        if path.endswith("refreshSession"):
+            return httpx.Response(302, headers={"Location": "https://evil.example/x"})
+        if step == "refresh":
+            return httpx.Response(400, json={"error": "ExpiredToken"})
+        return httpx.Response(307, headers={"Location": "https://evil.example/x"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    client = BlueskyClient(http, HANDLE, PASSWORD, now=lambda: NOW)
+    calls: dict[str, Callable[[], object]] = {
+        "login": client.login,
+        "upload": lambda: client.upload_photo(PHOTO),
+        "post": lambda: client.post(PART, "t", "k", None, None),
+        "find": lambda: client.find("k"),
+        "refresh": lambda: client.upload_photo(PHOTO),
+    }
+    with pytest.raises(BlueskyError):
+        calls[step]()
+    assert seen
+    assert all(request.url.host != "evil.example" for request in seen)
+    assert not any(request.url.path == "/x" for request in seen)
+
+
+# the images embed
+
+
+def test_the_images_embed_is_the_structure_of_rule_11() -> None:
+    assert images_embed(BLOB, "A drum score", 1280, 960) == {
+        "$type": "app.bsky.embed.images",
+        "images": [
+            {
+                "image": {
+                    "$type": "blob",
+                    "ref": {"$link": CID},
+                    "mimeType": "image/jpeg",
+                    "size": 1234,
+                },
+                "alt": "A drum score",
+                "aspectRatio": {"width": 1280, "height": 960},
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize("alt", [None, ""])
+def test_the_alt_is_always_there_an_empty_string_without_a_text(alt: str | None) -> None:
+    image = images_embed(BLOB, alt, 3, 4)["images"]
+    assert isinstance(image, list)
+    assert image[0]["alt"] == ""
+
+
+def test_the_aspect_ratio_holds_width_and_height_as_given() -> None:
+    images = images_embed(BLOB, None, 7, 11)["images"]
+    assert isinstance(images, list)
+    assert images[0]["aspectRatio"] == {"width": 7, "height": 11}
+
+
+def test_the_alt_is_sent_as_it_is() -> None:
+    text = '  <b>"quoted"</b> \n ünï 🥁 {x}  '
+    images = images_embed(BLOB, text, 1, 1)["images"]
+    assert isinstance(images, list)
+    assert images[0]["alt"] == text
+
+
+# a post with an embed
+
+
+def test_post_puts_the_embed_in_the_record_and_changes_nothing_else() -> None:
+    client, seen = make(route(created))
+    embed = images_embed(BLOB, "alt", 640, 480)
+    root, parent = Ref("at://r", "cr"), Ref("at://p", "cp")
+    client.post(BlueskyPart("hello", [LINK]), "2026-12-10T10:00:00Z", "3abc", root, parent, embed)
+    assert body_of(seen[-1]) == {
+        "repo": DID,
+        "collection": "app.bsky.feed.post",
+        "rkey": "3abc",
+        "record": {
+            "$type": "app.bsky.feed.post",
+            "text": "hello",
+            "createdAt": "2026-12-10T10:00:00Z",
+            "facets": [LINK],
+            "reply": {
+                "root": {"uri": "at://r", "cid": "cr"},
+                "parent": {"uri": "at://p", "cid": "cp"},
+            },
+            "embed": embed,
+        },
+    }
+
+
+def test_post_has_no_embed_by_default() -> None:
+    client, seen = make(route(created))
+    client.post(PART, "t", "k", None, None)
+    client.post(PART, "t", "k", None, None, None)
+    assert all("embed" not in body_of(r)["record"] for r in seen if "createRecord" in r.url.path)
+
+
+def test_a_picture_without_text_has_an_empty_text_in_the_record() -> None:
+    client, seen = make(route(created))
+    client.post(BlueskyPart("", []), "t", "k", None, None, images_embed(BLOB, None, 1, 2))
+    record = body_of(seen[-1])["record"]
+    assert record["text"] == ""
+    assert "facets" not in record
+    assert record["embed"]["images"][0]["alt"] == ""
+
+
+def test_an_upload_and_a_post_in_a_row_use_one_session() -> None:
+    client, seen = make(route(on_upload(uploaded)))
+    blob = client.upload_photo(PHOTO)
+    client.post(PART, "t", "k", None, None, images_embed(blob, "a", 1, 1))
+    assert [r.url.path.rsplit(".", 1)[-1] for r in seen] == [
+        "createSession",
+        "uploadBlob",
+        "createRecord",
+    ]
+    assert body_of(seen[-1])["record"]["embed"]["images"][0]["image"]["ref"] == {"$link": CID}
+
+
+def test_a_repeat_with_a_new_blob_finds_the_existing_record_and_posts_nothing() -> None:
+    other = "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    blobs = iter([blob_json(), blob_json(ref={"$link": other})])
+
+    def on_call(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith(UPLOAD):
+            return httpx.Response(200, json={"blob": next(blobs)})
+        if path.endswith("getRecord"):
+            return httpx.Response(
+                200, json={"uri": f"at://{DID}/app.bsky.feed.post/3abc", "cid": "c1"}
+            )
+        return created(request)
+
+    client, seen = make(route(on_call))
+    first = client.upload_photo(PHOTO)
+    again = client.upload_photo(PHOTO)
+    assert first.cid != again.cid
+    assert client.find("3abc") == Ref(f"at://{DID}/app.bsky.feed.post/3abc", "c1")
+    assert dict(seen[-1].url.params) == {
+        "repo": DID,
+        "collection": "app.bsky.feed.post",
+        "rkey": "3abc",
+    }
+    assert not any(r.url.path.endswith("createRecord") for r in seen)

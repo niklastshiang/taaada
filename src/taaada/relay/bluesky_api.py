@@ -29,6 +29,18 @@ LOGIN_HOST = "https://bsky.social"
 """Where `createSession` is asked, and the server for accounts whose DID document names none."""
 
 COLLECTION = "app.bsky.feed.post"
+UPLOAD_BLOB = "com.atproto.repo.uploadBlob"
+
+IMAGE_LIMIT = 2_000_000
+"""Bytes an image of `app.bsky.embed.images` may hold. The PDS takes a larger blob at upload
+(tried 2026-12-11), so the caller checks this; `upload_photo` does not."""
+
+_CID = re.compile(r"b[a-z2-7]{20,120}")
+_IMAGE_TYPE = re.compile(r"image/[A-Za-z0-9.+-]{1,100}")
+_SESSION_ERRORS = frozenset(
+    {"ExpiredToken", "InvalidToken", "AuthenticationRequired", "AuthMissing"}
+)
+"""Names of errors that are about the session and not about what was sent."""
 
 _ALPHABET = "234567abcdefghijklmnopqrstuvwxyz"
 _CLOCK_BITS = 10
@@ -95,6 +107,68 @@ class BlueskyError(Exception):
         self.reason = reason
         self.retryable = retryable
         self.retry_after = retry_after
+
+
+class PictureRefusedError(BlueskyError):
+    """The server refuses the picture for good (a 4xx other than 429 on the upload that is not
+    about the session). Repeating it changes nothing; the post can go without the picture. Any
+    other `BlueskyError` from an upload is "not yet possible", and one about the session (an
+    expired or invalid token that the renewal did not help) is a plain `BlueskyError` as for a
+    post."""
+
+
+@dataclass(frozen=True)
+class Blob:
+    """An uploaded blob, as far as a record needs it: the CID, the type and the size in bytes.
+    Only these values are kept from the server's answer."""
+
+    cid: str
+    mime_type: str
+    size: int
+
+    def record(self) -> dict[str, object]:
+        """The blob as a record holds it."""
+        return {
+            "$type": "blob",
+            "ref": {"$link": self.cid},
+            "mimeType": self.mime_type,
+            "size": self.size,
+        }
+
+
+def images_embed(blob: Blob, alt: str | None, width: int, height: int) -> dict[str, object]:
+    """The `app.bsky.embed.images` embed of one image, to give to `BlueskyClient.post`. `alt`
+    is always there, an empty string without an alternative text; width and height are the
+    aspect ratio as given."""
+    return {
+        "$type": "app.bsky.embed.images",
+        "images": [
+            {
+                "image": blob.record(),
+                "alt": alt or "",
+                "aspectRatio": {"width": width, "height": height},
+            }
+        ],
+    }
+
+
+def _blob(response: httpx.Response) -> Blob | None:
+    """The blob in an `uploadBlob` answer if it is usable, built from four values only."""
+    data = _json_object(response)
+    blob = data.get("blob") if data is not None else None
+    if not isinstance(blob, dict) or blob.get("$type") != "blob":
+        return None
+    ref = blob.get("ref")
+    cid = ref.get("$link") if isinstance(ref, dict) else None
+    mime = blob.get("mimeType")
+    size = blob.get("size")
+    if not (isinstance(cid, str) and _CID.fullmatch(cid)):
+        return None
+    if not (isinstance(mime, str) and _IMAGE_TYPE.fullmatch(mime)):
+        return None
+    if not isinstance(size, int) or isinstance(size, bool) or size < 1:
+        return None
+    return Blob(cid, mime, size)
 
 
 def _json_object(response: httpx.Response) -> dict[str, object] | None:
@@ -170,29 +244,47 @@ class BlueskyClient:
         bearer: str | None = None,
         body: dict[str, object] | None = None,
         params: dict[str, str] | None = None,
+        content: bytes | None = None,
+        content_type: str | None = None,
+        picture: bool = False,
     ) -> httpx.Response:
         """One request; the answer when its status is below 400. Everything else is raised
-        outside the `except`, so nothing is chained."""
+        outside the `except`, so nothing is chained. No redirect is followed, because the
+        request carries a credential. `picture` marks the upload of a file, whose refusal for
+        good is a `PictureRefusedError`."""
         headers = {"Authorization": f"Bearer {bearer}"} if bearer is not None else {}
+        if content_type is not None:
+            headers["Content-Type"] = content_type
         failure: str
         try:
             response = self._http.request(
-                method, url, headers=headers, json=body, params=params, timeout=TIMEOUT
+                method,
+                url,
+                headers=headers,
+                json=body,
+                params=params,
+                content=content,
+                timeout=TIMEOUT,
+                follow_redirects=False,
             )
         except Exception as error:
             failure = type(error).__name__
         else:
             if response.status_code < 400:
                 return response
-            raise self._refusal(response)
+            raise self._refusal(response, picture)
         raise BlueskyError(f"could not reach Bluesky: {failure}", reason=failure, retryable=True)
 
-    def _refusal(self, response: httpx.Response) -> BlueskyError:
+    def _refusal(self, response: httpx.Response, picture: bool) -> BlueskyError:
         status = response.status_code
         said = _text(_json_object(response), "error")
         reason = (self._clean(said) or None) if said is not None else None
         retryable = status == 429 or status >= 500
-        return BlueskyError(
+        about_session = status == 401 or reason in _SESSION_ERRORS
+        kind = (
+            PictureRefusedError if picture and not retryable and not about_session else BlueskyError
+        )
+        return kind(
             f"Bluesky answered {status}" + (f": {reason}" if reason else ""),
             status=status,
             reason=reason,
@@ -268,18 +360,21 @@ class BlueskyClient:
         *,
         body: dict[str, object] | None = None,
         params: dict[str, str] | None = None,
+        content: bytes | None = None,
+        content_type: str | None = None,
+        picture: bool = False,
     ) -> httpx.Response:
         """A call to the account's server with the access token. When the token has expired,
-        the session is renewed and the call is repeated once."""
+        the session is renewed and the call is repeated once, with the same body."""
         if self._access is None:
             self.login()
         try:
-            return self._authorised(method, name, body, params)
+            return self._authorised(method, name, body, params, content, content_type, picture)
         except BlueskyError as error:
             if error.reason != "ExpiredToken" or error.status not in (400, 401):
                 raise
         self._renew()
-        return self._authorised(method, name, body, params)
+        return self._authorised(method, name, body, params, content, content_type, picture)
 
     def _authorised(
         self,
@@ -287,9 +382,19 @@ class BlueskyClient:
         name: str,
         body: dict[str, object] | None,
         params: dict[str, str] | None,
+        content: bytes | None,
+        content_type: str | None,
+        picture: bool,
     ) -> httpx.Response:
         return self._send(
-            method, f"{self._pds}/xrpc/{name}", bearer=self._access, body=body, params=params
+            method,
+            f"{self._pds}/xrpc/{name}",
+            bearer=self._access,
+            body=body,
+            params=params,
+            content=content,
+            content_type=content_type,
+            picture=picture,
         )
 
     def post(
@@ -299,9 +404,14 @@ class BlueskyClient:
         rkey: str,
         root: Ref | None,
         parent: Ref | None,
+        embed: dict[str, object] | None = None,
     ) -> Ref:
         """Create the post of `part` under the record key `rkey`, a reply when `root` and
         `parent` are given; a reference to the new record.
+
+        `embed` is put into the record as it is (`images_embed` builds the one for a photo); a
+        post with a picture and no text has `part.text == ""`. The record key and `created_at`
+        do not depend on it.
 
         One attempt. The relay calls `find` first when it sends a part again, because the same
         key twice is answered by a 500. Raises `BlueskyError`.
@@ -313,6 +423,8 @@ class BlueskyClient:
         }
         if part.facets:
             record["facets"] = part.facets
+        if embed is not None:
+            record["embed"] = embed
         if root is not None and parent is not None:
             record["reply"] = {
                 "root": {"uri": root.uri, "cid": root.cid},
@@ -331,6 +443,29 @@ class BlueskyClient:
             },
         )
         return self._ref(response)
+
+    def upload_photo(self, data: bytes) -> Blob:
+        """Upload a photo (JPEG, as Telegram gives it) to the account's server; its blob, to
+        build the embed with. The size is not checked here (`IMAGE_LIMIT`).
+
+        One attempt (apart from the renewal of an expired session, which sends the file again).
+        Raises `PictureRefusedError` when the server refuses the picture for good (a 4xx other
+        than 429 that is not about the session). Any other `BlueskyError` means not yet possible
+        or a problem of the session: no answer, 5xx, 429, an answer that cannot be used, or a
+        token that is still expired after the renewal. No error holds a token, the file or a
+        raw answer.
+        """
+        response = self._xrpc(
+            "POST", UPLOAD_BLOB, content=data, content_type="image/jpeg", picture=True
+        )
+        blob = _blob(response)
+        if blob is None:
+            raise BlueskyError(
+                f"unexpected answer from Bluesky (HTTP {response.status_code})",
+                status=response.status_code,
+                retryable=True,
+            )
+        return blob
 
     def find(self, rkey: str) -> Ref | None:
         """The post under the record key `rkey`, or None when there is none.
