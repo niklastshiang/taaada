@@ -119,12 +119,12 @@ jobs:
 ```
 
 Next: the relay as a service on the owner's server, then one real post on both networks.
-Stickler and saeksiboii move their workflow pin to release 2. Version 1 stays unchecked until
-Stickler has announced a release on its own as well.
+Version 1 is done: releases of saeksiboii, Stickler and Tiggidy Taggidy (from `v6`) appeared in
+the channel on their own, the last one on 2026-12-15.
 
 The plan, in four versions ([`SPEC.md`](SPEC.md)):
 
-- [ ] **Version 1:** a release appears in the channel on its own
+- [x] **Version 1:** a release appears in the channel on its own
 - [ ] **Version 2:** what the owner writes in the channel appears on Mastodon and Bluesky
 - [ ] **Version 3:** pictures are relayed too
 - [ ] **Version 4:** a new blog post appears in the channel on its own

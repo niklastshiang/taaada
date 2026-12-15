@@ -1,6 +1,6 @@
 # Taaada
 
-Relays what the owner writes in his Telegram channel to his Mastodon and Bluesky accounts, and announces releases of his projects in that channel. Where it stands (2026-12-12): version 1 announces releases of saeksiboii; Stickler and Tiggidy Taggidy (from `v6`) wait for their next release (tasks/todo.md). Version 2, the relay, runs on the owner's server since 2026-12-11 (tasks/todo-v2.md). Version 3, `pictures`: intent confirmed, SPEC-pictures.md approved by the owner on 2026-12-15, platform trials done (including the owner's own photo and GIF from the Telegram app, 2026-12-15); tasks in tasks/todo-v3.md, no code yet.
+Relays what the owner writes in his Telegram channel to his Mastodon and Bluesky accounts, and announces releases of his projects in that channel. Where it stands (2026-12-15): version 1 is done: releases of saeksiboii, Stickler and Tiggidy Taggidy (from `v6`) are announced in the channel on their own (tasks/todo.md). Version 2, the relay, runs on the owner's server since 2026-12-11 (tasks/todo-v2.md). Version 3, `pictures`: intent confirmed, SPEC-pictures.md approved by the owner on 2026-12-15, platform trials done (including the owner's own photo and GIF from the Telegram app, 2026-12-15); tasks in tasks/todo-v3.md, no code yet.
 
 Read CONSTRAINTS.md before writing code. Do not weaken it to make a change pass.
 

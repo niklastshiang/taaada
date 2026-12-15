@@ -198,13 +198,15 @@ checkpoint. Sizes: S is one or two files, M three to five.
     including the step that compares tag and version, which has not run before.
   - Verify: the release page; `gh run list`.
   - Depends on: announce-release-9.
-- [ ] **announce-release-11: Stickler announces** (S): in place 2026-12-10, waiting for the
-  next real release. Stickler `b210ea9`: `announce.yml` pinned to `d10cd9c` (release 1), the
+- [x] **announce-release-11: Stickler announces** (S): done 2026-12-11. Stickler 18 (`v18`,
+  2026-12-11 13:54 UTC) and 19 (`v19`, 2026-12-15 17:14 UTC) appeared in `@tshia_ng` on their
+  own, one message each; `deps-ffmpeg-9.1` (2026-12-11, no `v` tag) was skipped as decided.
+  In place 2026-12-10. Stickler `b210ea9`: `announce.yml` pinned to `d10cd9c` (release 1), the
   rules for release notes in its `CLAUDE.md` and ADR 0006; `house-rules` in claude-obscure
   `076f7cc`. Stickler's environment `announce` allows tags `v*`, no admin bypass, and holds the
   public bot's token and `@tshia_ng`; the bot's only right there is posting (checked with
   `getChatMember`). Release 17 was published before the workflow existed and was not announced.
-  Stickler's README gets its catcher line with its next release.
+  Stickler's README carries the catcher line of release 19.
   - Acceptance: Stickler has the calling workflow, pinned to the commit of release 1, and the
     environment `announce` with the tag rule for `v*`; started by hand for `v17` it posts to the
     test channel; then its channel setting is the public channel.
@@ -240,13 +242,14 @@ checkpoint. Sizes: S is one or two files, M three to five.
     release notes and the catcher in its `CLAUDE.md`.
   - Verify: the next real release of saeksiboii appears in the public channel.
   - Depends on: announce-release-11; the owner's yes for saeksiboii.
-- [ ] **announce-release-13: Tiggidy Taggidy announces** (S): asked for by the owner on
+- [x] **announce-release-13: Tiggidy Taggidy announces** (S): done 2026-12-15: release 6
+  (`v6`, 2026-12-15 16:37 UTC) appeared in `@tshia_ng` on its own. Asked for by the owner on
   2026-12-11, from release 6 on. Its tags begin with `v` from release 6 (`v6`; releases 1 to 5
   were tagged `1` to `5` and are not announced), and it is announced under the name "Tiggidy
   Taggidy" (owner). Environment `announce` made on 2026-12-11 as in Stickler: tags `v*`, no
   admin bypass, the public bot's token and `@tshia_ng`. In place 2026-12-11: Tiggidy Taggidy
   `a480dac` on `main` (`announce.yml` pinned to `5091e98`, the rules in its `CLAUDE.md` and
-  release checklist); waiting for release 6. Its branch `release-6` takes `main` before `v6`.
+  release checklist); it waited for release 6. Its branch `release-6` takes `main` before `v6`.
   - Acceptance: `announce.yml` pinned to release 2 (`5091e98`) on Tiggidy Taggidy's `main`
     before release 6 is tagged; the rules for release notes and the catcher in its `CLAUDE.md`
     and its release checklist.
@@ -255,7 +258,8 @@ checkpoint. Sizes: S is one or two files, M three to five.
 
 ### Checkpoint: version 1
 
-- [ ] A release of Stickler and one of saeksiboii appeared in the public channel on their own.
-- [ ] The README's status shows version 1 as done; the scratch repository is archived or
+- [x] A release of Stickler and one of saeksiboii appeared in the public channel on their own
+  (saeksiboii 5 on 2026-12-10, Stickler 18 on 2026-12-11).
+- [x] The README's status shows version 1 as done; the scratch repository is archived or
   deleted, as the owner says: deleted, with the branch `trial`, on 2026-12-10 (owner).
 - [ ] The specs describe what exists; what was learned is in `docs/lessons.md`.
