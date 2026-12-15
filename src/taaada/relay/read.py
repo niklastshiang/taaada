@@ -6,9 +6,10 @@ is not a usable channel post is skipped, with the reason."""
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 
+from taaada.pictures import Picture, cut_alt, find_picture
 from taaada.split import Block, Run, Style
 
 STYLES = {
@@ -45,11 +46,16 @@ class Skip:
 
 @dataclass(frozen=True)
 class Post:
-    """A channel post to relay: its id, its time (Unix) and its text as blocks."""
+    """A channel post to relay: its id, its time (Unix) and its text as blocks; its picture and
+    alternative text, if it has them (the blocks are then those of the caption without the `Alt:`
+    line, and may be none); and whether the message belongs to an album."""
 
     message_id: int
     date: int
     blocks: list[Block]
+    picture: Picture | None = None
+    alt: str | None = None
+    album: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,6 +129,12 @@ def _entities(raw: object, text: str) -> list[_Entity]:
             continue
         found.append(_Entity(kind, starts[offset], starts[offset + length], item))
     return found
+
+
+def _clipped(entities: Sequence[_Entity], length: int) -> list[_Entity]:
+    """The entities cut to the first `length` characters: one that starts later is dropped, one
+    that reaches past is shortened."""
+    return [replace(e, end=min(e.end, length)) for e in entities if e.start < length]
 
 
 def _marks(text: str, entities: Sequence[_Entity]) -> list[_Mark]:
@@ -247,7 +259,24 @@ def read(update: Mapping[str, object], channel: int | str) -> Post | Skip:
         return Skip(SkipReason.MALFORMED)
     if message.get("media_group_id") is not None and not text:
         return Skip(SkipReason.ALBUM_FOLLOW_UP)
-    blocks = _blocks(text, _entities(raw_entities, text))
-    if not blocks:
+    entities = _entities(raw_entities, text)
+    picture = None if "text" in message else find_picture(message)
+    alt = None
+    if picture is not None:
+        cut = cut_alt(text)
+        text, alt = cut.text, cut.alt
+        entities = _clipped(entities, len(text))
+    blocks = _blocks(text, entities)
+    if not blocks and picture is None:
         return Skip(SkipReason.NO_TEXT)
-    return Post(message_id, date, blocks)
+    return Post(message_id, date, blocks, picture, alt, message.get("media_group_id") is not None)
+
+
+def without_picture_support(result: Post | Skip) -> Post | Skip:
+    """`result`, but a post with no blocks (a picture without text) is skipped as *no text*.
+
+    The loop and the dry run use it until they learn about pictures (SPEC-pictures.md, rules 14
+    to 19); then it goes."""
+    if isinstance(result, Post) and not result.blocks:
+        return Skip(SkipReason.NO_TEXT)
+    return result

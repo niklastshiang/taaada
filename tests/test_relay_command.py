@@ -234,6 +234,37 @@ def test_a_skipped_update_is_one_line(monkeypatch: pytest.MonkeyPatch) -> None:
     assert out == "update 8: skipped (forward)\nupdate 9: skipped (other chat)\n"
 
 
+def media_post(**more: object) -> dict[str, Any]:
+    message = {
+        "message_id": 43,
+        "date": 1_700_000_001,
+        "chat": {"id": CHANNEL, "type": "channel", "title": "A channel"},
+    }
+    return {"update_id": 8, "channel_post": {**message, **more}}
+
+
+def test_a_picture_without_text_is_one_skipped_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    environment(monkeypatch, DRY_VARIABLES)
+    photo = [{"file_id": "f", "width": 4, "height": 3}]
+    serve(monkeypatch, [media_post(photo=photo, caption="Alt: A made-up picture")])
+    code, out, err = execute(dry_run=True)
+    assert (code, err) == (0, "")
+    assert out == "update 8: skipped (no text)\n"
+
+
+def test_a_picture_with_text_is_shown_as_its_caption_without_the_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environment(monkeypatch, DRY_VARIABLES)
+    animation = {"file_id": "f", "width": 4, "height": 3}
+    caption = "Hello there\nAlt: A made-up picture"
+    serve(monkeypatch, [media_post(animation=animation, caption=caption)])
+    code, out, _ = execute(dry_run=True)
+    assert code == 0
+    assert out.count("Hello there") == 2
+    assert "Alt" not in out and "made-up" not in out
+
+
 def test_an_update_without_an_id_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:
     environment(monkeypatch, DRY_VARIABLES)
     serve(monkeypatch, [{"channel_post": FIXTURE["channel_post"]}])

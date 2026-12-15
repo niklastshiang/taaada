@@ -14,7 +14,10 @@ A task is not briefed before its dependencies are done and reviewed.
 
 ## Phase 1: from a channel post to a picture, offline
 
-- [ ] **pictures-1: The picture and the alternative text from a channel post** (M)
+- [x] **pictures-1: The picture and the alternative text from a channel post** (M): done
+  2026-12-15; `taaada.pictures` (`find_picture`, `cut_alt`) and `read`, whose `Post` has
+  `picture`, `alt` and `album`; the loop and the dry run skip a post without blocks as *no text*
+  until pictures-7 and 8; mutation score 97.6 %.
   - Acceptance: SPEC-pictures.md, rules 1 to 8. `read` gives a post with its picture (kind,
     `file_id`, width, height, size) and its alternative text, and the blocks of the caption
     without the `Alt:` line; a photo is its last size, a GIF is recognised by `animation` even

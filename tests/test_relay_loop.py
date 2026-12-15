@@ -288,6 +288,51 @@ def test_a_skip_moves_the_offset_and_posts_nothing(tmp_path: Path) -> None:
     assert any("skipped" in line and "update_id=10" in line for line in r.logs)
 
 
+def picture_post(update_id: int, message_id: int, caption: str) -> dict[str, object]:
+    update = channel_post(update_id, message_id, "")
+    message = update["channel_post"]
+    assert isinstance(message, dict)
+    del message["text"]
+    message["photo"] = [{"file_id": "f", "width": 4, "height": 3, "file_size": 9}]
+    message["caption"] = caption
+    return update
+
+
+@pytest.mark.parametrize("caption", ["", "Alt: A made-up picture", "  \n Alt:"])
+def test_a_picture_without_text_is_not_relayed_and_is_no_error(
+    tmp_path: Path, caption: str
+) -> None:
+    r = rig(tmp_path)
+    r.telegram.updates = [picture_post(10, 5, caption)]
+    r.relay.step()
+    assert r.state().offset == 11
+    assert r.state().posts == {}
+    assert r.mastodon.posted == [] and r.bluesky.posted == []
+    assert r.telegram.sent == []
+    assert "skipped update_id=10: no text" in r.logs
+
+
+def test_a_picture_without_text_waits_behind_an_unfinished_post(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.mastodon.always = down()
+    r.telegram.updates = [channel_post(10, 5, "first"), picture_post(11, 6, "")]
+    r.relay.step()
+    assert r.state().offset == 0
+    r.mastodon.always = None
+    r.clock.now += 61
+    r.relay.step()
+    assert r.state().offset == 12
+    assert r.state().posts == {}
+
+
+def test_a_picture_with_text_goes_out_as_its_caption_without_the_line(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    r.telegram.updates = [picture_post(10, 5, "Hello world\n\nAlt: A made-up picture")]
+    r.until("5")
+    assert [text for text, _, _ in r.mastodon.posted] == ["Hello world"]
+    assert [part.text for part, *_ in r.bluesky.posted] == ["Hello world"]
+
+
 def test_a_skip_behind_an_unfinished_post_waits_for_it(tmp_path: Path) -> None:
     r = rig(tmp_path)
     r.mastodon.always = down()

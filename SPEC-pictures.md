@@ -93,7 +93,7 @@ Alt: Stickler's window with a drum score
     `{"$type": "app.bsky.embed.images", "images": [{"image": <blob>, "alt": <text or "">,
     "aspectRatio": {"width": w, "height": h}}]}`, with width and height from Telegram's size.
     The PDS takes a blob over the limit (tried 2026-12-11: 2,500,000 bytes), so the relay checks
-    the limit itself (rule 12).
+    the limit itself (rule 14).
 12. **Bluesky, a GIF.** The MP4 goes through Bluesky's video service: a service token from
     `com.atproto.server.getServiceAuth` (audience the PDS's `did:web`, method
     `com.atproto.repo.uploadBlob`), then `POST https://video.bsky.app/xrpc/app.bsky.video.uploadVideo`

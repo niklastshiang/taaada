@@ -16,7 +16,7 @@ from taaada.relay.bluesky import BlueskyPart, bluesky_parts
 from taaada.relay.bluesky_api import BlueskyError, Ref, record_key
 from taaada.relay.mastodon import mastodon_parts
 from taaada.relay.mastodon_api import MastodonError, idempotency_key
-from taaada.relay.read import Skip, read
+from taaada.relay.read import Skip, read, without_picture_support
 from taaada.relay.state import (
     NETWORKS,
     Network,
@@ -181,7 +181,7 @@ class Relay:
         if not isinstance(update_id, int) or isinstance(update_id, bool):
             self._log("ignored an update without an id")
             return
-        result = read(update, self._channel)
+        result = without_picture_support(read(update, self._channel))
         if isinstance(result, Skip):
             key = -update_id - 1
             state = add_post(self._state, key, update_id)

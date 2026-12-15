@@ -22,7 +22,7 @@ from taaada.relay.bluesky_api import BlueskyClient
 from taaada.relay.loop import Relay
 from taaada.relay.mastodon import mastodon_parts
 from taaada.relay.mastodon_api import MastodonClient, MastodonError
-from taaada.relay.read import Post, Skip, read
+from taaada.relay.read import Post, Skip, read, without_picture_support
 from taaada.relay.state import StateError
 from taaada.telegram import TelegramClient, TelegramError
 
@@ -194,7 +194,7 @@ def dry_run(out: TextIO, sleep: Callable[[float], None] = time.sleep) -> None:
             if not isinstance(number, int) or isinstance(number, bool):
                 print("update ?: skipped (no update_id)", file=out)
                 continue
-            result = read(update, channel)
+            result = without_picture_support(read(update, channel))
             if isinstance(result, Skip):
                 print(f"update {number}: skipped ({result.reason.value})", file=out)
                 continue
