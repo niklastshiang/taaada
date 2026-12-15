@@ -88,7 +88,9 @@ A task is not briefed before its dependencies are done and reviewed.
     from what the lexicon says, and the real answer is looked at in the checkpoint.
   - Verify: `uv run --locked pytest -q tests/test_pictures_bluesky_video.py`
   - Files: `src/taaada/relay/bluesky_api.py` or a new `src/taaada/pictures/` module, its tests.
-- [ ] **pictures-6: State version 3** (S)
+- [x] **pictures-6: State version 3** (S): done 2026-12-15; `Post` has `picture`, `alt` and
+  `album` (stored, so a restart knows an album post); `VERSION` is 3; versions 1 and 2 are read as
+  before, picture fields in them are ignored; the loop does not use them yet.
   - Depends on: pictures-1.
   - Acceptance: rule 18. A post keeps its picture (`file_id`, kind, width, height, size) and its
     alternative text; `VERSION` is 3; a version-2 file is read as before (its posts have no
@@ -141,8 +143,8 @@ A task is not briefed before its dependencies are done and reviewed.
 - [ ] **pictures-9: Release 3 and its rollout** (M)
   - Depends on: the checkpoint.
   - Acceptance: `docs/release-checklist.md` done; the catcher and the first paragraph settled
-    with the owner; the release published; the pin in `infra` changed and the service
-    restarted on the server; then one real post with a photo and one with a GIF, through the
+    with the owner; the release published; a copy of the state file kept on the server (release
+    2 cannot read version 3, rule 18); the pin in `infra` changed and the service restarted; then one real post with a photo and one with a GIF, through the
     service, appear on both networks with the picture and the alternative text (SPEC-pictures.md,
     *Success criteria*, by hand).
   - Verify: the two posts on [Mastodon](https://mastodon.social/@niklastshiang) and Bluesky,

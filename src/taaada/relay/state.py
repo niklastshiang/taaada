@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, cast
 
+from taaada.pictures import Picture, PictureKind
 from taaada.split import Block, BlockKind, Run, Style
 
 Network = Literal["mastodon", "bluesky"]
@@ -17,8 +18,9 @@ Status = Literal["pending", "done", "given_up"]
 
 NETWORKS: tuple[Network, ...] = ("mastodon", "bluesky")
 STATUSES: tuple[Status, ...] = ("pending", "done", "given_up")
-VERSION = 2
-"""The version written. Version 1 files (no blocks, date or last poll) are still read."""
+VERSION = 3
+"""The version written. Version 1 files (no blocks, date or last poll) and version 2 files (no
+picture, alternative text or album mark) are still read."""
 
 KINDS: tuple[BlockKind, ...] = ("paragraph", "preformatted", "quote")
 STYLE_NAMES = {style.name.lower(): style for style in Style}
@@ -52,11 +54,16 @@ class Progress:
 class Post:
     """A channel post not yet confirmed to Telegram: the update that carried it, its time
     (Unix seconds) and its blocks, and its progress on each network. `date` and `blocks` are
-    None for a post from a version-1 file and for a skip."""
+    None for a post from a version-1 file and for a skip. A post with a picture keeps it
+    (Telegram's `file_id` and the rest, so that a restart can load it again), its alternative
+    text and whether its message belongs to an album; its blocks may be none."""
 
     update_id: int
     date: int | None = None
     blocks: tuple[Block, ...] | None = None
+    picture: Picture | None = None
+    alt: str | None = None
+    album: bool = False
     mastodon: Progress = Progress()
     bluesky: Progress = Progress()
 
@@ -87,18 +94,22 @@ def add_post(
     *,
     date: int | None = None,
     blocks: Sequence[Block] | None = None,
+    picture: Picture | None = None,
+    alt: str | None = None,
+    album: bool = False,
 ) -> State:
     """Start tracking a post (both networks pending). An id already tracked is left as it is,
-    except that a post without blocks (from a version-1 file) takes the ones given."""
+    except that a post without blocks (from a version-1 file) takes the ones given, with the
+    picture, the alternative text and the album mark."""
     stored = None if blocks is None else tuple(blocks)
     known = state.posts.get(message_id)
     if known is not None:
         if known.blocks is not None or stored is None:
             return state
-        return replace(
-            state, posts={**state.posts, message_id: replace(known, date=date, blocks=stored)}
-        )
-    return replace(state, posts={**state.posts, message_id: Post(update_id, date, stored)})
+        filled = replace(known, date=date, blocks=stored, picture=picture, alt=alt, album=album)
+        return replace(state, posts={**state.posts, message_id: filled})
+    post = Post(update_id, date, stored, picture, alt, album)
+    return replace(state, posts={**state.posts, message_id: post})
 
 
 def set_last_poll(state: State, at: int) -> State:
@@ -190,10 +201,25 @@ def _block_to_json(block: Block) -> dict[str, Any]:
     }
 
 
-def to_json(state: State) -> str:
-    """The state as JSON text (version 2).
+def _picture_to_json(picture: Picture | None) -> dict[str, Any] | None:
+    if picture is None:
+        return None
+    return {
+        "kind": picture.kind.value,
+        "file_id": picture.file_id,
+        "width": picture.width,
+        "height": picture.height,
+        "size": picture.size,
+    }
 
-    A post is `{"update_id", "date", "blocks", "mastodon", "bluesky"}`. `date` is Unix seconds
+
+def to_json(state: State) -> str:
+    """The state as JSON text (version 3).
+
+    A post is `{"update_id", "date", "blocks", "picture", "alt", "album", "mastodon",
+    "bluesky"}`. `picture` is null or `{"kind": "photo" | "gif", "file_id", "width", "height",
+    "size"}` (`size` a number of bytes or null), `alt` a string or null, `album` a boolean.
+    `date` is Unix seconds
     or null; `blocks` is null or a list of `{"kind": "paragraph" | "preformatted" | "quote",
     "language": string or null, "runs": [...]}`, a run being `{"text", "styles", "link", "tag"}`
     with `styles` a sorted list of lower-case style names (bold, italic, underline,
@@ -206,6 +232,9 @@ def to_json(state: State) -> str:
             "blocks": None
             if post.blocks is None
             else [_block_to_json(block) for block in post.blocks],
+            "picture": _picture_to_json(post.picture),
+            "alt": post.alt,
+            "album": post.album,
             "mastodon": _progress_to_json(post.mastodon),
             "bluesky": _progress_to_json(post.bluesky),
         }
@@ -227,6 +256,34 @@ def _get(data: object, key: str, kinds: tuple[type, ...], where: str) -> Any:
     if (isinstance(value, bool) and bool not in kinds) or not isinstance(value, kinds):
         raise StateError(f"{where}: '{key}' has the wrong type")
     return value
+
+
+def _optional(data: object, key: str, kinds: tuple[type, ...], where: str) -> Any:
+    """Like `_get`, but a missing key is None."""
+    if isinstance(data, dict) and key not in data:
+        return None
+    return _get(data, key, kinds, where)
+
+
+def _whole(data: object, key: str, least: int, where: str) -> int:
+    value: int = _get(data, key, (int,), where)
+    if value < least:
+        raise StateError(f"{where}: '{key}' must be at least {least}")
+    return value
+
+
+def _picture_from_json(data: object, where: str) -> Picture:
+    kind = _get(data, "kind", (str,), where)
+    if kind not in {member.value for member in PictureKind}:
+        raise StateError(f"{where}: unknown kind")
+    file_id = _get(data, "file_id", (str,), where)
+    if not file_id:
+        raise StateError(f"{where}: 'file_id' must not be empty")
+    width, height = _whole(data, "width", 1, where), _whole(data, "height", 1, where)
+    size = _optional(data, "size", (int, type(None)), where)
+    if size is not None and size < 0:
+        raise StateError(f"{where}: 'size' must not be negative")
+    return Picture(PictureKind(kind), file_id, width, height, size)
 
 
 def _progress_from_json(data: object, where: str) -> Progress:
@@ -284,23 +341,37 @@ def _post_from_json(data: object, version: int, where: str) -> Post:
         date = _get(data, "date", (int, type(None)), where)
         stored = _get(data, "blocks", (list, type(None)), where)
         blocks = None if stored is None else _blocks_from_json(stored, where)
+    picture: Picture | None = None
+    alt: str | None = None
+    album = False
+    if version >= 3:
+        stored_picture = _get(data, "picture", (dict, type(None)), where)
+        if stored_picture is not None:
+            picture = _picture_from_json(stored_picture, f"{where}, picture")
+        alt = _optional(data, "alt", (str, type(None)), where)
+        if alt == "":
+            raise StateError(f"{where}: 'alt' must not be empty")
+        album = _get(data, "album", (bool,), where)
     return Post(
         _get(data, "update_id", (int,), where),
         date,
         blocks,
+        picture,
+        alt,
+        album,
         _progress_from_json(_get(data, "mastodon", (dict,), where), f"{where}, mastodon"),
         _progress_from_json(_get(data, "bluesky", (dict,), where), f"{where}, bluesky"),
     )
 
 
 def from_json(text: str) -> State:
-    """The state from JSON text (version 1 or 2); `StateError` when it is not a valid state."""
+    """The state from JSON text (version 1, 2 or 3); `StateError` when it is not a valid state."""
     try:
         document = json.loads(text)
     except ValueError as error:
         raise StateError(f"not valid JSON: {error}") from error
     version = _get(document, "version", (int,), "file")
-    if version not in (1, 2):
+    if version not in (1, 2, 3):
         raise StateError("file: unknown version")
     posts: dict[int, Post] = {}
     for key, data in _get(document, "posts", (dict,), "file").items():

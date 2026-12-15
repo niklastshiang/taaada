@@ -1,5 +1,6 @@
 """Property tests for `state`: any run of operations survives save and load."""
 
+import json
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -7,15 +8,18 @@ from pathlib import Path
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from taaada.pictures import Picture, PictureKind
 from taaada.relay.state import (
     NETWORKS,
     Network,
     PostedPart,
     State,
+    StateError,
     Status,
     add_post,
     advance,
     confirmable,
+    from_json,
     load,
     mark,
     record_failure,
@@ -23,6 +27,7 @@ from taaada.relay.state import (
     record_report,
     save,
     set_last_poll,
+    to_json,
 )
 from taaada.split import Block, Run, Style
 
@@ -54,8 +59,28 @@ BLOCK = st.builds(
 )
 
 
-def add(key: int, update_id: int, date: int | None, blocks: list[Block] | None) -> Operation:
-    return lambda state: add_post(state, key, update_id, date=date, blocks=blocks)
+PICTURE = st.builds(
+    Picture,
+    st.sampled_from(list(PictureKind)),
+    st.text(min_size=1, max_size=8),
+    st.integers(1, 10**6),
+    st.integers(1, 10**6),
+    st.none() | st.integers(0, 10**9),
+)
+
+
+def add(
+    key: int,
+    update_id: int,
+    date: int | None,
+    blocks: list[Block] | None,
+    picture: Picture | None = None,
+    alt: str | None = None,
+    album: bool = False,
+) -> Operation:
+    return lambda state: add_post(
+        state, key, update_id, date=date, blocks=blocks, picture=picture, alt=alt, album=album
+    )
 
 
 def poll(at: int) -> Operation:
@@ -85,6 +110,9 @@ OPERATION: st.SearchStrategy[Operation] = st.one_of(
         st.integers(0, 50),
         st.none() | st.integers(0, 10**10),
         st.none() | st.lists(BLOCK, max_size=3),
+        st.none() | PICTURE,
+        st.none() | st.text(min_size=1, max_size=8),
+        st.booleans(),
     ),
     st.builds(poll, st.integers(0, 10**10)),
     st.builds(part, KEY, NETWORK, st.builds(PostedPart, TEXT, st.none() | TEXT)),
@@ -118,3 +146,46 @@ def test_confirmable_is_a_finished_prefix_in_update_order(operations: list[Opera
     unfinished = [p.update_id for p in state.posts.values() if not p.finished]
     assert all(not unfinished or i < min(unfinished) for i in ids)
     assert advance(state).offset >= state.offset
+
+
+SECRET = "SECRET-FILE-ID"
+ODD = st.recursive(
+    st.none() | st.booleans() | st.integers(-5, 10**30) | st.floats() | st.text(max_size=6),
+    lambda inner: (
+        st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=6), inner, max_size=3)
+    ),
+    max_leaves=6,
+)
+ODD_PICTURE = st.fixed_dictionaries(
+    {},
+    optional={
+        "kind": ODD | st.sampled_from(["photo", "gif"]),
+        "file_id": ODD | st.just(SECRET),
+        "width": ODD | st.just(3),
+        "height": ODD | st.just(3),
+        "size": ODD | st.just(3),
+    },
+)
+
+
+@FAST
+@given(
+    picture=ODD | ODD_PICTURE,
+    alt=ODD | st.text(max_size=4),
+    album=ODD | st.booleans(),
+    version=st.sampled_from([1, 2, 3, 4]),
+)
+def test_odd_picture_entries_raise_only_state_error(
+    picture: object, alt: object, album: object, version: int
+) -> None:
+    document = json.loads(to_json(add_post(State(), 1, 1, date=1, blocks=[])))
+    document["version"] = version
+    document["posts"]["1"].update(picture=picture, alt=alt, album=album)
+    try:
+        loaded = from_json(json.dumps(document))
+    except StateError as error:
+        assert SECRET not in str(error)
+    else:
+        if version < 3:
+            assert loaded.posts[1].picture is None
+        assert from_json(to_json(loaded)) == loaded

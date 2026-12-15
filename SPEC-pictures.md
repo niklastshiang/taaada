@@ -131,9 +131,11 @@ Alt: Stickler's window with a drum score
 ## State
 
 18. A post in the state keeps its picture as Telegram's `file_id`, the kind (photo or GIF), its
-    width, height and size, and the alternative text, so that a restart can load it again
+    width, height and size, the alternative text, and whether the message belongs to an album
+    (for the report of rule 4; added 2026-12-15), so that a restart can load it again
     without Telegram's update. The state's version goes to 3; a version-2 file is read as
-    before (its posts have no picture).
+    before (its posts have no picture). Release 2 refuses a version-3 file, so going back to it
+    needs the state file from before the rollout.
 
 ## What the dry run shows
 

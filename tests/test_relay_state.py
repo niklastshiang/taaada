@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from taaada.pictures import Picture, PictureKind
 from taaada.relay import state as state_module
 from taaada.relay.state import (
     Post,
@@ -60,7 +61,7 @@ def test_json_shape() -> None:
     s = add_post(State(offset=3), 100, 3)
     s = record_part(s, 100, "bluesky", PostedPart("at://x/1", "c"))
     assert json.loads(to_json(s)) == {
-        "version": 2,
+        "version": 3,
         "offset": 3,
         "last_poll": None,
         "posts": {
@@ -68,6 +69,9 @@ def test_json_shape() -> None:
                 "update_id": 3,
                 "date": None,
                 "blocks": None,
+                "picture": None,
+                "alt": None,
+                "album": False,
                 "mastodon": {
                     "status": "pending",
                     "parts": [],
@@ -199,6 +203,7 @@ def test_advance_never_lowers_offset() -> None:
         "not json",
         "[]",
         "{}",
+        '{"version": 4, "offset": 0, "posts": {}}',
         '{"version": 3, "offset": 0, "posts": {}}',
         '{"version": 2, "offset": 0, "posts": {}}',
         '{"version": true, "offset": 0, "posts": {}}',
@@ -312,7 +317,7 @@ def test_the_file_text_is_indented_sorted_and_ends_with_a_newline() -> None:
     [
         (lambda d: d.pop("version"), r"^file: missing 'version'$"),
         (lambda d: d.update(version="1"), r"^file: 'version' has the wrong type$"),
-        (lambda d: d.update(version=3), r"^file: unknown version$"),
+        (lambda d: d.update(version=4), r"^file: unknown version$"),
         (lambda d: d.pop("posts"), r"^file: missing 'posts'$"),
         (lambda d: d.update(posts=[]), r"^file: 'posts' has the wrong type$"),
         (lambda d: d.pop("offset"), r"^file: missing 'offset'$"),
@@ -473,7 +478,7 @@ def test_a_version_2_state_with_blocks_round_trips(tmp_path: Path) -> None:
 
 def test_the_json_of_a_stored_post_and_the_last_poll() -> None:
     document = json.loads(to_json(with_blocks()))
-    assert document["version"] == 2
+    assert document["version"] == 3
     assert document["last_poll"] == 1_700_000_500
     stored = document["posts"]["100"]
     assert {k: stored[k] for k in ("update_id", "date", "blocks")} == stored_post()
@@ -517,7 +522,7 @@ def test_a_version_1_file_still_loads_without_blocks() -> None:
     assert post.blocks is None and post.date is None
     assert post.mastodon.parts == (PostedPart("m"),)
     assert post.bluesky.status == "done"
-    assert json.loads(to_json(loaded))["version"] == 2
+    assert json.loads(to_json(loaded))["version"] == 3
 
 
 def test_add_post_without_blocks_is_for_skips() -> None:
@@ -621,3 +626,284 @@ def test_malformed_blocks_are_rejected_with_the_place(
     mutate(data)
     with pytest.raises(StateError, match=message):
         from_json(json.dumps(data))
+
+
+# --- pictures (version 3) -----------------------------------------------------------------------
+
+PHOTO = Picture(PictureKind.PHOTO, "AgAD-photo", 1280, 960, 123_456)
+GIF = Picture(PictureKind.GIF, "CgAD-gif", 480, 270, None)
+
+
+def with_pictures() -> State:
+    s = add_post(State(offset=3), 100, 3, date=1, blocks=BLOCKS, picture=PHOTO, alt="A cat")
+    s = add_post(s, 101, 4, date=2, blocks=(), picture=GIF, album=True)
+    s = add_post(s, 102, 5, date=3, blocks=BLOCKS)
+    s = record_part(s, 101, "mastodon", PostedPart("m1"))
+    return mark(s, 101, "mastodon", "done")
+
+
+def valid_v3() -> Any:
+    return json.loads(to_json(with_pictures()))
+
+
+def test_a_post_keeps_its_picture_alt_and_album_mark() -> None:
+    posts = with_pictures().posts
+    assert (posts[100].picture, posts[100].alt, posts[100].album) == (PHOTO, "A cat", False)
+    assert (posts[101].picture, posts[101].alt, posts[101].album) == (GIF, None, True)
+    assert (posts[102].picture, posts[102].alt, posts[102].album) == (None, None, False)
+    assert Post(1).picture is None and Post(1).alt is None and Post(1).album is False
+
+
+def test_a_version_3_state_round_trips(tmp_path: Path) -> None:
+    s = with_pictures()
+    assert from_json(to_json(s)) == s
+    path = tmp_path / "state.json"
+    save(path, s)
+    assert load(path) == s
+    assert load(path).posts[101].blocks == ()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_the_json_of_a_post_with_a_picture() -> None:
+    posts = valid_v3()["posts"]
+    assert posts["100"]["picture"] == {
+        "kind": "photo",
+        "file_id": "AgAD-photo",
+        "width": 1280,
+        "height": 960,
+        "size": 123_456,
+    }
+    assert posts["100"]["alt"] == "A cat"
+    assert posts["100"]["album"] is False
+    assert posts["101"]["picture"]["kind"] == "gif"
+    assert posts["101"]["picture"]["size"] is None
+    assert posts["101"]["alt"] is None
+    assert posts["101"]["album"] is True
+    assert posts["101"]["blocks"] == []
+    assert posts["102"]["picture"] is None
+
+
+def test_a_post_without_blocks_and_with_a_picture_has_its_own_progress() -> None:
+    s = with_pictures()
+    assert s.posts[101].mastodon.parts == (PostedPart("m1"),)
+    assert not s.posts[101].finished
+    s = mark(s, 101, "bluesky", "given_up")
+    assert s.posts[101].finished
+    assert confirmable(s) == ()  # post 100 (update 3) is still pending
+    s = finish(finish(s, 100), 102)
+    assert confirmable(s) == (3, 4, 5)
+    assert advance(s).posts == {}
+
+
+def test_a_post_without_blocks_and_without_a_picture_stays_as_it_was() -> None:
+    s = add_post(State(), 1, 1, date=1, blocks=())
+    assert s.posts[1].blocks == () and s.posts[1].picture is None
+    assert from_json(to_json(s)) == s
+    assert add_post(State(), 2, 2).posts[2].blocks is None
+
+
+def test_add_post_fills_the_picture_of_a_post_that_has_no_blocks_yet() -> None:
+    s = add_post(State(), 1, 1)
+    s = add_post(s, 1, 1, date=5, blocks=(), picture=PHOTO, alt="x", album=True)
+    post = s.posts[1]
+    assert (post.blocks, post.date, post.picture, post.alt, post.album) == (
+        (),
+        5,
+        PHOTO,
+        "x",
+        True,
+    )
+    assert add_post(s, 1, 1, date=6, blocks=BLOCKS, picture=GIF, alt="y") == s
+
+
+def test_the_picture_fields_are_written_in_sorted_order() -> None:
+    text = to_json(with_pictures())
+    text = text[text.index('"picture": {') :]
+    assert text.index('"file_id"') < text.index('"height"') < text.index('"kind"')
+    assert text.index('"kind"') < text.index('"size"') < text.index('"width"')
+
+
+def test_a_version_2_file_is_read_without_pictures() -> None:
+    data = valid_v3()
+    data["version"] = 2
+    loaded = from_json(json.dumps(data))
+    assert loaded.posts.keys() == {100, 101, 102}
+    for post in loaded.posts.values():
+        assert (post.picture, post.alt, post.album) == (None, None, False)
+    assert loaded.posts[100].blocks == BLOCKS
+    assert loaded.posts[101].blocks == ()
+    assert loaded.posts[101].mastodon.status == "done"
+
+
+def test_a_version_2_file_without_the_picture_keys_loads() -> None:
+    data = valid_v3()
+    data["version"] = 2
+    for post in data["posts"].values():
+        for key in ("picture", "alt", "album"):
+            del post[key]
+    assert from_json(json.dumps(data)).posts[100].picture is None
+
+
+def test_a_version_2_file_ignores_malformed_picture_fields() -> None:
+    data = valid_v3()
+    data["version"] = 2
+    data["posts"]["100"]["picture"] = {"kind": "nope"}
+    data["posts"]["100"]["alt"] = 5
+    data["posts"]["100"]["album"] = "yes"
+    assert from_json(json.dumps(data)).posts[100].picture is None
+
+
+def test_a_version_1_file_ignores_picture_fields_too() -> None:
+    data = valid_v3()
+    data["version"] = 1
+    del data["last_poll"]
+    for post in data["posts"].values():
+        del post["date"], post["blocks"]
+    loaded = from_json(json.dumps(data))
+    assert loaded.posts[100].picture is None and loaded.posts[100].blocks is None
+
+
+def test_a_version_above_3_is_refused() -> None:
+    data = valid_v3()
+    data["version"] = 4
+    with pytest.raises(StateError, match=r"^file: unknown version$"):
+        from_json(json.dumps(data))
+
+
+def test_a_post_with_picture_fields_but_no_picture_is_read_as_given() -> None:
+    data = valid_v3()
+    data["posts"]["102"]["alt"] = "orphan"
+    data["posts"]["102"]["album"] = True
+    post = from_json(json.dumps(data)).posts[102]
+    assert (post.picture, post.alt, post.album) == (None, "orphan", True)
+
+
+def test_size_and_alt_may_be_absent_in_a_version_3_file() -> None:
+    data = valid_v3()
+    del data["posts"]["100"]["picture"]["size"]
+    del data["posts"]["100"]["alt"]
+    post = from_json(json.dumps(data)).posts[100]
+    assert post.picture == Picture(PictureKind.PHOTO, "AgAD-photo", 1280, 960, None)
+    assert post.alt is None
+
+
+def test_a_size_of_zero_is_whole_and_allowed() -> None:
+    data = valid_v3()
+    data["posts"]["100"]["picture"]["size"] = 0
+    assert from_json(json.dumps(data)).posts[100].picture == Picture(
+        PictureKind.PHOTO, "AgAD-photo", 1280, 960, 0
+    )
+
+
+def picture_of(data: Any) -> Any:
+    return data["posts"]["100"]["picture"]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda d: d["posts"]["100"].pop("picture"), r"^post 100: missing 'picture'$"),
+        (
+            lambda d: d["posts"]["100"].update(picture=[]),
+            r"^post 100: 'picture' has the wrong type$",
+        ),
+        (lambda d: d["posts"]["100"].pop("album"), r"^post 100: missing 'album'$"),
+        (
+            lambda d: d["posts"]["100"].update(album=1),
+            r"^post 100: 'album' has the wrong type$",
+        ),
+        (
+            lambda d: d["posts"]["100"].update(alt=5),
+            r"^post 100: 'alt' has the wrong type$",
+        ),
+        (lambda d: d["posts"]["100"].update(alt=""), r"^post 100: 'alt' must not be empty$"),
+        (lambda d: picture_of(d).pop("kind"), r"^post 100, picture: missing 'kind'$"),
+        (
+            lambda d: picture_of(d).update(kind=1),
+            r"^post 100, picture: 'kind' has the wrong type$",
+        ),
+        (lambda d: picture_of(d).update(kind="video"), r"^post 100, picture: unknown kind$"),
+        (lambda d: picture_of(d).pop("file_id"), r"^post 100, picture: missing 'file_id'$"),
+        (
+            lambda d: picture_of(d).update(file_id=7),
+            r"^post 100, picture: 'file_id' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(file_id=""),
+            r"^post 100, picture: 'file_id' must not be empty$",
+        ),
+        (lambda d: picture_of(d).pop("width"), r"^post 100, picture: missing 'width'$"),
+        (
+            lambda d: picture_of(d).update(width="9"),
+            r"^post 100, picture: 'width' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(width=True),
+            r"^post 100, picture: 'width' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(width=1.5),
+            r"^post 100, picture: 'width' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(width=0),
+            r"^post 100, picture: 'width' must be at least 1$",
+        ),
+        (
+            lambda d: picture_of(d).update(width=-4),
+            r"^post 100, picture: 'width' must be at least 1$",
+        ),
+        (lambda d: picture_of(d).pop("height"), r"^post 100, picture: missing 'height'$"),
+        (
+            lambda d: picture_of(d).update(height=None),
+            r"^post 100, picture: 'height' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(height=False),
+            r"^post 100, picture: 'height' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(height=0),
+            r"^post 100, picture: 'height' must be at least 1$",
+        ),
+        (
+            lambda d: picture_of(d).update(size="1"),
+            r"^post 100, picture: 'size' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(size=True),
+            r"^post 100, picture: 'size' has the wrong type$",
+        ),
+        (
+            lambda d: picture_of(d).update(size=-1),
+            r"^post 100, picture: 'size' must not be negative$",
+        ),
+    ],
+)
+def test_a_malformed_picture_entry_is_rejected_with_the_place(
+    mutate: Callable[[Any], object], message: str
+) -> None:
+    data = valid_v3()
+    mutate(data)
+    with pytest.raises(StateError, match=message):
+        from_json(json.dumps(data))
+
+
+def test_an_error_about_a_picture_names_no_file_id() -> None:
+    data = valid_v3()
+    picture_of(data)["width"] = 0
+    with pytest.raises(StateError) as caught:
+        from_json(json.dumps(data))
+    assert "AgAD" not in str(caught.value)
+
+
+def test_a_malformed_picture_entry_resets_and_writes_nothing(tmp_path: Path) -> None:
+    path = tmp_path / "state.json"
+    data = valid_v3()
+    picture_of(data)["kind"] = "video"
+    text = json.dumps(data)
+    path.write_text(text)
+    with pytest.raises(StateError, match=r"state\.json: post 100, picture: unknown kind"):
+        load(path)
+    assert path.read_text() == text
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
