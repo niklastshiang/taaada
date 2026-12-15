@@ -51,7 +51,9 @@ A task is not briefed before its dependencies are done and reviewed.
     redirect by default, but a client built with `follow_redirects=True` must not change that).
     A refused `getFile` counts as "too large for both networks" (rules 9 and 14), which
     pictures-7 uses.
-- [ ] **pictures-3: A picture on Mastodon** (M)
+- [x] **pictures-3: A picture on Mastodon** (M): done 2026-12-15; `MastodonClient.upload_picture`
+  (with `PictureRefusedError` for a refusal for good), `post(..., media_id=)` and
+  `media_limits()` (`MediaLimits`, a missing limit is `None`); the loop does not use them yet.
   - Depends on: pictures-1. Open 5 (`media_ids` without `status`) is settled: tried
     2026-12-15 on a scheduled post, 200 (SPEC-pictures.md, *Settled*, 3); a test stands in for
     it, and the first real picture without text confirms it.
@@ -63,8 +65,8 @@ A task is not briefed before its dependencies are done and reviewed.
     keep the token out and tell a refusal for good (4xx other than 429) from a failure to retry.
     Against `httpx.MockTransport`, fed as Mastodon's documentation shows and as tried on
     2026-12-11 (a photo 200 as `image`, the MP4 202 as `gifv`).
-  - Verify: `uv run --locked pytest -q tests/test_relay_mastodon_api.py tests/test_pictures_mastodon.py`
-  - Files: `src/taaada/relay/mastodon_api.py`, `src/taaada/pictures/` (the upload), their tests.
+  - Verify: `uv run --locked pytest -q tests/test_relay_mastodon_api.py`
+  - Files: `src/taaada/relay/mastodon_api.py` (the upload too, no separate module), its tests.
 - [ ] **pictures-4: A photo on Bluesky** (M)
   - Depends on: pictures-1.
   - Acceptance: rule 11. `com.atproto.repo.uploadBlob` with `Content-Type: image/jpeg` through

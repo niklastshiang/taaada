@@ -1,13 +1,21 @@
 """Tests for `relay.mastodon_api`: the Mastodon client, against a mock transport."""
 
 import json
+import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
-from taaada.relay.mastodon_api import MastodonClient, MastodonError, idempotency_key
+from taaada.pictures import PictureKind
+from taaada.relay.mastodon_api import (
+    MastodonClient,
+    MastodonError,
+    MediaLimits,
+    PictureRefusedError,
+    idempotency_key,
+)
 
 TOKEN = "TEST-mastodon-token-not-real"  # obviously fake; no test reaches the network
 BASE = "https://social.example"
@@ -525,3 +533,664 @@ def test_without_a_token_an_error_text_is_kept_as_it_is() -> None:
     with pytest.raises(MastodonError) as caught:
         client.max_characters()
     assert str(caught.value) == "Mastodon answered 404: gone"
+
+
+# pictures: the clock and the file
+
+PIXELS = b"PIXELS-SECRET-\x00\x01\xff-bytes"  # stands for a file; must be in no error
+
+
+class Clock:
+    """A clock that only moves when the client sleeps; step is how far one sleep moves it."""
+
+    def __init__(self, step: float | None = None) -> None:
+        self.elapsed = 0.0
+        self.sleeps: list[float] = []
+        self.step = step
+
+    def now(self) -> datetime:
+        return NOW + timedelta(seconds=self.elapsed)
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.elapsed += seconds if self.step is None else self.step
+
+
+def timed(
+    handler: Handler, clock: Clock, http: httpx.Client | None = None
+) -> tuple[MastodonClient, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    http = http or httpx.Client(transport=httpx.MockTransport(record))
+    return MastodonClient(http, BASE, TOKEN, now=clock.now, sleep=clock.sleep), seen
+
+
+def upload_failing(
+    status: int, headers: dict[str, str] | None = None, body: object = None
+) -> MastodonError:
+    client, _ = make(answering(status, {"error": "nope"} if body is None else body, headers))
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.PHOTO)
+    return caught.value
+
+
+def poll_failing(status: int, headers: dict[str, str] | None = None) -> MastodonError:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "22", "type": "gifv"})
+        return httpx.Response(status, json={"error": "nope"}, headers=headers)
+
+    client, _ = timed(handler, Clock())
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.GIF)
+    return caught.value
+
+
+# upload_picture: the request
+
+
+def test_a_photo_is_sent_as_a_multipart_file_with_its_description() -> None:
+    client, seen = make(answering(200, {"id": "109", "type": "image"}))
+    assert client.upload_picture(PIXELS, PictureKind.PHOTO, "A drum score") == "109"
+    (request,) = seen
+    assert request.method == "POST"
+    assert str(request.url) == f"{BASE}/api/v2/media"
+    assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+    assert request.headers["Content-Type"].startswith("multipart/form-data; boundary=")
+    assert 'name="file"; filename="picture.jpg"' in request.content.decode("latin-1")
+    assert "Content-Type: image/jpeg" in request.content.decode("latin-1")
+    assert PIXELS in request.content
+    assert 'name="description"' in request.content.decode("latin-1")
+    assert b"A drum score" in request.content
+    assert request.extensions["timeout"] == {
+        "connect": 30.0,
+        "read": 30.0,
+        "write": 30.0,
+        "pool": 30.0,
+    }
+
+
+def test_a_gif_is_sent_as_an_mp4_file_under_a_neutral_name() -> None:
+    client, seen = make(answering(200, {"id": "7"}))
+    assert client.upload_picture(PIXELS, PictureKind.GIF, "loop") == "7"
+    text = seen[0].content.decode("latin-1")
+    assert 'name="file"; filename="picture.mp4"' in text
+    assert "Content-Type: video/mp4" in text
+    assert PIXELS in seen[0].content
+
+
+@pytest.mark.parametrize("description", [None, ""])
+def test_without_an_alternative_text_there_is_no_description_field(
+    description: str | None,
+) -> None:
+    client, seen = make(answering(200, {"id": "7"}))
+    client.upload_picture(PIXELS, PictureKind.PHOTO, description)
+    assert b"description" not in seen[0].content
+
+
+def test_the_description_defaults_to_none_and_keeps_the_text_as_it_is() -> None:
+    client, seen = make(answering(200, {"id": "7"}))
+    client.upload_picture(PIXELS, PictureKind.PHOTO)
+    assert b"description" not in seen[0].content
+    text = '  Alt "q"\n\nüñí 🙂 <b>  '
+    client.upload_picture(PIXELS, PictureKind.PHOTO, text)
+    assert text.encode() in seen[1].content
+
+
+def test_the_upload_sends_no_json_and_no_idempotency_key() -> None:
+    client, seen = make(answering(200, {"id": "7"}))
+    client.upload_picture(PIXELS, PictureKind.PHOTO)
+    assert "Idempotency-Key" not in seen[0].headers
+    assert "application/json" not in seen[0].headers["Content-Type"]
+
+
+# upload_picture: processing
+
+
+def test_a_200_is_ready_and_makes_no_second_request() -> None:
+    clock = Clock()
+    client, seen = timed(answering(200, {"id": "22", "type": "image"}), clock)
+    assert client.upload_picture(PIXELS, PictureKind.PHOTO) == "22"
+    assert len(seen) == 1
+    assert clock.sleeps == []
+
+
+def processing(statuses: list[int]) -> Handler:
+    """202 for the upload, then one status per question about the file."""
+    queue = iter(statuses)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "22", "type": "gifv", "url": None})
+        status = next(queue)
+        body = {"id": "22", "type": "gifv", "url": None if status == 206 else "https://x/y.mp4"}
+        return httpx.Response(status, json=body)
+
+    return handler
+
+
+def test_a_202_is_followed_every_two_seconds_while_it_answers_206_until_200() -> None:
+    clock = Clock()
+    client, seen = timed(processing([206, 206, 200]), clock)
+    assert client.upload_picture(PIXELS, PictureKind.GIF) == "22"
+    assert clock.sleeps == [2.0, 2.0, 2.0]
+    assert [request.method for request in seen] == ["POST", "GET", "GET", "GET"]
+    for request in seen[1:]:
+        assert str(request.url) == f"{BASE}/api/v1/media/22"
+        assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+        assert request.content == b""
+        assert request.extensions["timeout"]["read"] == 30.0
+
+
+def test_a_202_that_is_ready_at_the_first_question_asks_once() -> None:
+    clock = Clock()
+    client, seen = timed(processing([200]), clock)
+    assert client.upload_picture(PIXELS, PictureKind.GIF) == "22"
+    assert len(seen) == 2
+    assert clock.sleeps == [2.0]
+
+
+def test_processing_that_is_ready_at_two_minutes_is_taken() -> None:
+    clock = Clock()
+    client, seen = timed(processing([206] * 59 + [200]), clock)
+    assert client.upload_picture(PIXELS, PictureKind.GIF) == "22"
+    assert clock.elapsed == 120.0
+    assert len(seen) == 61
+
+
+def test_processing_still_going_at_two_minutes_is_given_up_as_not_yet_possible() -> None:
+    clock = Clock()
+    client, seen = timed(processing([206] * 100), clock)
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.GIF)
+    error = caught.value
+    assert type(error) is MastodonError
+    assert error.retryable is True
+    assert error.status is None
+    assert error.retry_after is None
+    assert error.reason == "processing took longer than 2 minutes"
+    assert str(error) == "Mastodon was still processing the picture after 2 minutes"
+    assert len(seen) == 61
+    assert clock.elapsed == 120.0
+
+
+@pytest.mark.parametrize("step", [59.9, 60.0])
+def test_the_two_minutes_are_measured_by_the_clock_not_by_counting(step: float) -> None:
+    clock = Clock(step=step)
+    client, seen = timed(processing([206] * 100), clock)
+    with pytest.raises(MastodonError):
+        client.upload_picture(PIXELS, PictureKind.GIF)
+    assert len(seen) == (4 if step < 60 else 3)  # the POST, then a GET after each sleep
+    assert clock.elapsed >= 120.0
+
+
+def test_the_wait_is_measured_from_the_upload_answer() -> None:
+    clock = Clock()
+    clock.elapsed = 1000.0
+    client, seen = timed(processing([206] * 10 + [200]), clock)
+    assert client.upload_picture(PIXELS, PictureKind.GIF) == "22"
+    assert len(seen) == 12
+
+
+# upload_picture: the id
+
+
+@pytest.mark.parametrize("media_id", ["1", "109", "AbC123", "9" * 64])
+@pytest.mark.parametrize("status", [200, 202])
+def test_a_safe_id_is_taken(media_id: str, status: int) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(status, json={"id": media_id})
+        return httpx.Response(200, json={"id": media_id})
+
+    client, seen = timed(handler, Clock())
+    assert client.upload_picture(PIXELS, PictureKind.PHOTO) == media_id
+    if status == 202:
+        assert str(seen[1].url) == f"{BASE}/api/v1/media/{media_id}"
+
+
+@pytest.mark.parametrize(
+    "media_id",
+    [
+        "",
+        "1/2",
+        "../1",
+        "..",
+        "1?x=2",
+        "1#f",
+        "a b",
+        "1\n",
+        "\n1",
+        "1%2f",
+        "a_b",
+        "a-b",
+        "1.5",
+        "é1",
+        "https://evil.example/1",
+        "9" * 65,
+        5,
+        None,
+        True,
+        ["1"],
+    ],
+)
+@pytest.mark.parametrize("status", [200, 202])
+def test_an_unsafe_id_is_an_unexpected_answer_and_nothing_more_is_asked(
+    media_id: object, status: int
+) -> None:
+    clock = Clock()
+    client, seen = timed(answering(status, {"id": media_id}), clock)
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.PHOTO)
+    error = caught.value
+    assert type(error) is MastodonError
+    assert error.retryable is True
+    assert error.status == status
+    assert str(error) == f"unexpected answer from Mastodon (HTTP {status})"
+    assert len(seen) == 1
+    assert clock.sleeps == []
+
+
+@pytest.mark.parametrize("body", [{}, [], "x", {"identifier": "1"}])
+def test_an_answer_without_an_id_is_unexpected_and_retryable(body: object) -> None:
+    error = upload_failing(200, body=body)
+    assert type(error) is MastodonError
+    assert error.retryable is True
+    assert error.status == 200
+
+
+def test_an_answer_that_is_not_json_is_unexpected_and_holds_no_raw_body() -> None:
+    client, _ = make(lambda request: httpx.Response(200, content=b"<html>raw body</html>"))
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.PHOTO)
+    assert caught.value.retryable is True
+    assert "raw body" not in everything_about(caught.value)
+
+
+@pytest.mark.parametrize("status", [204, 205, 207, 302, 399])
+def test_another_status_below_400_on_the_upload_is_unexpected_and_not_followed(
+    status: int,
+) -> None:
+    clock = Clock()
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(status, headers={"Location": "https://evil.example/x"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    client, _ = timed(handler, clock, http)
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.PHOTO)
+    assert caught.value.retryable is True
+    assert caught.value.status == status
+    assert len(seen) == 1
+    assert clock.sleeps == []
+
+
+@pytest.mark.parametrize("status", [204, 205, 302, 399])
+def test_a_poll_that_answers_neither_206_nor_200_is_unexpected_and_not_followed(
+    status: int,
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "22"})
+        return httpx.Response(status, headers={"Location": "https://evil.example/x"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    client, _ = timed(handler, Clock(), http)
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.GIF)
+    assert type(caught.value) is MastodonError
+    assert caught.value.retryable is True
+    assert caught.value.status == status
+    assert len(seen) == 2
+
+
+def test_no_request_with_the_token_follows_a_redirect() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(302, headers={"Location": "https://evil.example/x"})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    client = MastodonClient(http, BASE, TOKEN)
+    with pytest.raises(MastodonError):
+        client.post("x", None, "k")
+    assert client.media_limits() == MediaLimits()
+    assert [str(request.url) for request in seen] == [
+        f"{BASE}/api/v1/statuses",
+        f"{BASE}/api/v2/instance",
+    ]
+
+
+# upload_picture: refused for good, or not yet possible
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 413, 422, 499])
+def test_a_4xx_other_than_429_on_the_upload_is_a_refusal_of_the_picture(status: int) -> None:
+    error = upload_failing(status)
+    assert isinstance(error, PictureRefusedError)
+    assert isinstance(error, MastodonError)
+    assert error.status == status
+    assert error.retryable is False
+    assert error.retry_after is None
+    assert error.reason == "nope"
+    assert str(error) == f"Mastodon answered {status}: nope"
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 599])
+def test_429_and_5xx_on_the_upload_are_not_yet_possible(status: int) -> None:
+    error = upload_failing(status)
+    assert type(error) is MastodonError
+    assert error.status == status
+    assert error.retryable is True
+
+
+def test_a_wait_the_server_asks_for_on_the_upload_is_kept() -> None:
+    assert upload_failing(429, {"Retry-After": "30"}).retry_after == 30.0
+    assert upload_failing(503, {"Retry-After": "12"}).retry_after == 12.0
+    assert upload_failing(422, {"Retry-After": "12"}).retry_after is None
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 413, 422, 499])
+def test_a_4xx_other_than_429_while_processing_is_a_refusal_of_the_picture(status: int) -> None:
+    error = poll_failing(status)
+    assert isinstance(error, PictureRefusedError)
+    assert error.status == status
+    assert error.retryable is False
+    assert str(error) == f"Mastodon answered {status}: nope"
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_429_and_5xx_while_processing_are_not_yet_possible(status: int) -> None:
+    error = poll_failing(status, {"Retry-After": "9"})
+    assert type(error) is MastodonError
+    assert error.retryable is True
+    assert error.retry_after == 9.0
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [httpx.ConnectError("boom"), httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("bad")],
+)
+def test_a_network_error_on_the_upload_is_not_yet_possible(raised: Exception) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise raised
+
+    client, _ = make(handler)
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.PHOTO)
+    error = caught.value
+    assert type(error) is MastodonError
+    assert error.status is None
+    assert error.retryable is True
+    assert error.reason == type(raised).__name__
+    assert error.__cause__ is None
+    assert error.__context__ is None
+
+
+def test_a_network_error_while_processing_is_not_yet_possible() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "22"})
+        raise httpx.ReadTimeout("slow")
+
+    client, _ = timed(handler, Clock())
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.GIF)
+    assert type(caught.value) is MastodonError
+    assert caught.value.retryable is True
+    assert caught.value.status is None
+
+
+def test_there_is_one_attempt_per_call() -> None:
+    clock = Clock()
+    client, seen = timed(answering(503, {"error": "busy"}), clock)
+    with pytest.raises(MastodonError):
+        client.upload_picture(PIXELS, PictureKind.PHOTO)
+    assert len(seen) == 1
+    assert clock.sleeps == []
+
+
+# upload_picture: the token and the file stay out of errors
+
+
+def leaking_handlers() -> list[Handler]:
+    def echo(request: httpx.Request) -> httpx.Response:
+        raise RuntimeError(f"Bearer {TOKEN} body {request.content!r}")
+
+    def poll_echo(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(202, json={"id": "22"})
+        raise RuntimeError(f"Bearer {request.headers['Authorization']}")
+
+    return [
+        echo,
+        poll_echo,
+        answering(422, {"error": f"bad {TOKEN}", "raw": "RAW-SECRET"}),
+        answering(200, {"id": "../x", "echo": TOKEN, "raw": "RAW-SECRET"}),
+        lambda request: httpx.Response(200, content=PIXELS + TOKEN.encode()),
+        lambda request: httpx.Response(502, content=PIXELS + TOKEN.encode()),
+    ]
+
+
+@pytest.mark.parametrize("index", range(6))
+def test_the_token_and_the_file_are_in_no_part_of_an_upload_error(index: int) -> None:
+    client, _ = timed(leaking_handlers()[index], Clock())
+    with pytest.raises(MastodonError) as caught:
+        client.upload_picture(PIXELS, PictureKind.GIF)
+    shown = everything_about(caught.value)
+    assert TOKEN not in shown
+    assert "PIXELS-SECRET" not in shown
+    assert "RAW-SECRET" not in shown
+    assert repr(PIXELS) not in shown
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+
+
+def test_a_processing_error_shows_neither_the_token_nor_the_id_of_an_attacker() -> None:
+    error = poll_failing(500)
+    assert TOKEN not in everything_about(error)
+
+
+def test_the_client_with_pictures_still_shows_nothing_in_repr() -> None:
+    client, _ = make(answering(200, {"id": "1"}))
+    assert repr(client) == "MastodonClient(...)"
+
+
+def test_the_sleep_is_the_real_one_by_default() -> None:
+    client, _ = make(answering(200, {"id": "1"}))
+    assert vars(client)["_sleep"] is time.sleep
+
+
+# post with a picture
+
+
+def test_post_with_a_picture_sends_media_ids_besides_the_text() -> None:
+    client, seen = make(answering(200, {"id": "300"}))
+    assert client.post("hello", None, "key-1", media_id="22") == "300"
+    assert json.loads(seen[0].content) == {
+        "status": "hello",
+        "visibility": "public",
+        "media_ids": ["22"],
+    }
+    assert seen[0].headers["Idempotency-Key"] == "key-1"
+    assert str(seen[0].url) == f"{BASE}/api/v1/statuses"
+    assert seen[0].headers["Content-Type"] == "application/json"
+
+
+def test_post_with_a_picture_and_no_text_leaves_the_status_out() -> None:
+    client, seen = make(answering(200, {"id": "300"}))
+    client.post("", None, "key-1", media_id="22")
+    assert json.loads(seen[0].content) == {"visibility": "public", "media_ids": ["22"]}
+    assert b"status" not in seen[0].content.replace(b"visibility", b"")
+
+
+def test_post_with_a_picture_keeps_the_reply_target() -> None:
+    client, seen = make(answering(200, {"id": "300"}))
+    client.post("two", "299", "key-2", media_id="22")
+    assert json.loads(seen[0].content) == {
+        "status": "two",
+        "visibility": "public",
+        "in_reply_to_id": "299",
+        "media_ids": ["22"],
+    }
+
+
+def test_post_without_text_and_without_a_picture_is_sent_as_before() -> None:
+    client, seen = make(answering(200, {"id": "300"}))
+    client.post("", None, "key-1")
+    assert json.loads(seen[0].content) == {"status": "", "visibility": "public"}
+
+
+def test_post_without_a_picture_has_no_media_ids() -> None:
+    client, seen = make(answering(200, {"id": "300"}))
+    client.post("hello", None, "key-1", media_id=None)
+    assert "media_ids" not in json.loads(seen[0].content)
+
+
+def test_a_repeat_with_a_new_upload_id_keeps_the_key_and_so_posts_once() -> None:
+    key = idempotency_key(-1001, 77, 0)
+    client, seen = make(answering(200, {"id": "300"}))
+    client.post("hello", None, key, media_id="22")
+    client.post("hello", None, key, media_id="23")
+    assert [request.headers["Idempotency-Key"] for request in seen] == [key, key]
+    assert key == "taaada--1001-77-0"
+    assert idempotency_key(-1001, 77, 0) == key
+
+
+def test_post_with_a_picture_reads_the_answer_and_errors_as_before() -> None:
+    client, _ = make(answering(422, {"error": "Validation failed"}))
+    with pytest.raises(MastodonError) as caught:
+        client.post("", None, "k", media_id="22")
+    assert type(caught.value) is MastodonError
+    assert caught.value.retryable is False
+    assert str(caught.value) == "Mastodon answered 422: Validation failed"
+    client, _ = make(answering(200, {}))
+    with pytest.raises(MastodonError) as unexpected:
+        client.post("", None, "k", media_id="22")
+    assert "unexpected answer" in str(unexpected.value)
+
+
+# media_limits
+
+
+def instance(attachments: object) -> dict[str, object]:
+    return {"configuration": {"media_attachments": attachments}}
+
+
+def test_media_limits_read_the_instance_configuration() -> None:
+    body = instance({"image_size_limit": 16777216, "video_size_limit": 103809024})
+    client, seen = make(answering(200, body))
+    assert client.media_limits() == MediaLimits(image=16777216, video=103809024)
+    (request,) = seen
+    assert request.method == "GET"
+    assert str(request.url) == f"{BASE}/api/v2/instance"
+    assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+    assert request.extensions["timeout"]["read"] == 30.0
+
+
+def test_the_limits_of_a_real_looking_answer_are_found_next_to_other_fields() -> None:
+    body = {
+        "domain": "social.example",
+        "configuration": {
+            "statuses": {"max_characters": 500, "max_media_attachments": 4},
+            "media_attachments": {
+                "supported_mime_types": ["image/jpeg", "video/mp4"],
+                "description_limit": 1500,
+                "image_size_limit": 16777216,
+                "image_matrix_limit": 33177600,
+                "video_size_limit": 103809024,
+                "video_matrix_limit": 8294400,
+            },
+        },
+    }
+    client, _ = make(answering(200, body))
+    assert client.media_limits() == MediaLimits(16777216, 103809024)
+    assert client.max_characters() == 500
+
+
+@pytest.mark.parametrize("value", [None, "100", 0, -1, 1.5, True, False, [1], {"a": 1}], ids=repr)
+def test_a_limit_that_is_not_a_positive_whole_number_is_none(value: object) -> None:
+    client, _ = make(answering(200, instance({"image_size_limit": value, "video_size_limit": 9})))
+    assert client.media_limits() == MediaLimits(image=None, video=9)
+    client, _ = make(answering(200, instance({"image_size_limit": 9, "video_size_limit": value})))
+    assert client.media_limits() == MediaLimits(image=9, video=None)
+
+
+def test_a_limit_of_one_is_kept() -> None:
+    client, _ = make(answering(200, instance({"image_size_limit": 1, "video_size_limit": 1})))
+    assert client.media_limits() == MediaLimits(1, 1)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        [],
+        "x",
+        {"configuration": None},
+        {"configuration": {}},
+        {"configuration": []},
+        {"configuration": {"media_attachments": None}},
+        {"configuration": {"media_attachments": []}},
+        {"configuration": {"media_attachments": {}}},
+        {"image_size_limit": 5, "video_size_limit": 5},
+        {"configuration": {"image_size_limit": 5, "video_size_limit": 5}},
+    ],
+)
+def test_limits_missing_from_the_answer_are_none_and_nothing_is_raised(body: object) -> None:
+    client, _ = make(answering(200, body))
+    assert client.media_limits() == MediaLimits(image=None, video=None)
+    assert client.max_characters() == 500
+
+
+def test_limits_of_an_answer_that_is_not_json_are_none() -> None:
+    client, _ = make(lambda request: httpx.Response(200, content=b"nope"))
+    assert client.media_limits() == MediaLimits(None, None)
+
+
+def test_the_limits_default_to_none_for_both() -> None:
+    assert MediaLimits() == MediaLimits(image=None, video=None)
+
+
+@pytest.mark.parametrize("status", [404, 500, 429])
+def test_media_limits_raise_on_an_error_status(status: int) -> None:
+    client, _ = make(answering(status, {"error": "x"}))
+    with pytest.raises(MastodonError) as caught:
+        client.media_limits()
+    assert type(caught.value) is MastodonError
+    assert caught.value.status == status
+    assert caught.value.retryable is (status != 404)
+
+
+def test_media_limits_raise_on_a_network_error_without_the_token() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(TOKEN)
+
+    client, _ = make(handler)
+    with pytest.raises(MastodonError) as caught:
+        client.media_limits()
+    assert caught.value.retryable is True
+    assert TOKEN not in everything_about(caught.value)
+
+
+def test_without_a_token_the_limits_are_asked_without_authorization() -> None:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=instance({"image_size_limit": 3}))
+
+    client = MastodonClient(httpx.Client(transport=httpx.MockTransport(record)), BASE, "")
+    assert client.media_limits() == MediaLimits(image=3, video=None)
+    assert "Authorization" not in seen[0].headers
