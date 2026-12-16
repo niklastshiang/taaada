@@ -4,6 +4,7 @@ Everything comes from the environment (SPEC-relay.md, *Configuration*). No token
 this module prints: a missing or malformed variable is named, never shown."""
 
 import argparse
+import json
 import os
 import signal
 import sys
@@ -17,14 +18,15 @@ from typing import Any, TextIO
 import httpx
 
 from taaada.announce_release.send import parse_channel
-from taaada.relay.bluesky import LINK, bluesky_parts
-from taaada.relay.bluesky_api import BlueskyClient
+from taaada.pictures import PictureKind, too_large
+from taaada.relay.bluesky import LINK, BlueskyPart, bluesky_parts
+from taaada.relay.bluesky_api import IMAGE_LIMIT, VIDEO_LIMIT, BlueskyClient
 from taaada.relay.loop import Relay
 from taaada.relay.mastodon import mastodon_parts
-from taaada.relay.mastodon_api import MastodonClient, MastodonError
-from taaada.relay.read import Post, Skip, read, without_picture_support
+from taaada.relay.mastodon_api import MastodonClient, MastodonError, MediaLimits
+from taaada.relay.read import Post, Skip, read
 from taaada.relay.state import StateError
-from taaada.telegram import TelegramClient, TelegramError
+from taaada.telegram import MAX_FILE_BYTES, TelegramClient, TelegramError
 
 DRY_VARIABLES = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHANNEL", "MASTODON_URL")
 REAL_VARIABLES = (
@@ -45,6 +47,8 @@ QUIET_POLLS = 2
 """Polls in a row without a new update that end the dry run."""
 RULE = "---"
 """A line between two parts in the dry run's output."""
+NO_TEXT = "  (no text)"
+"""What the dry run shows for the one part of a picture without text."""
 
 
 class ConfigError(Exception):
@@ -124,34 +128,82 @@ def _plural(count: int) -> str:
     return "1 part" if count == 1 else f"{count} parts"
 
 
-def _show_mastodon(post: Post, mastodon: MastodonClient, limit: list[int], out: TextIO) -> None:
-    if not limit:
-        limit.append(mastodon.max_characters())
+@dataclass
+class _Mastodon:
+    """What the dry run asks Mastodon for, each once and only when a post needs it."""
+
+    client: MastodonClient
+    characters: int | None = None
+    media: MediaLimits | None = None
+
+    def max_characters(self) -> int:
+        if self.characters is None:
+            self.characters = self.client.max_characters()
+        return self.characters
+
+    def media_limit(self, kind: PictureKind) -> int | None:
+        if self.media is None:
+            self.media = self.client.media_limits()
+        return self.media.image if kind is PictureKind.PHOTO else self.media.video
+
+
+def _picture_line(post: Post, limit: int | None) -> str:
+    """The one line about the picture of `post` for a network whose size limit for it is
+    `limit` (None: not known): what it is, whether it is too large, and what would follow.
+    The size is the one Telegram names; a size over what Telegram hands out is too large for
+    every network (SPEC-pictures.md, rule 14)."""
+    picture = post.picture
+    assert picture is not None
+    kind = "photo" if picture.kind is PictureKind.PHOTO else "GIF"
+    size = "size unknown" if picture.size is None else f"{picture.size} bytes"
+    alt = "no alt text" if post.alt is None else f"alt {json.dumps(post.alt, ensure_ascii=False)}"
+    line = f"  picture: {kind}, {picture.width} x {picture.height}, {size}, {alt}, "
+    if too_large(picture.size, limit):
+        line += f"too large (the limit is {limit} bytes)"
+    elif too_large(picture.size, MAX_FILE_BYTES):
+        line += f"too large (Telegram hands out no file over {MAX_FILE_BYTES} bytes)"
+    elif limit is None:
+        return line + "limit not known, not checked"
+    elif picture.size is None:
+        return line + f"not checked against the limit of {limit} bytes"
+    else:
+        return line + f"within the limit of {limit} bytes"
+    if post.blocks:
+        return line + ", the post would go without the picture"
+    return line + ", nothing would be posted here, the post has no text"
+
+
+def _show_mastodon(post: Post, mastodon: _Mastodon, out: TextIO) -> None:
     try:
-        texts = mastodon_parts(post.blocks, limit[0])
+        texts = mastodon_parts(post.blocks, mastodon.max_characters()) if post.blocks else [""]
     except ValueError as error:
         print("Mastodon (0 parts)", file=out)
         print(f"  cannot be relayed: {error}", file=out)
         return
     print(f"Mastodon ({_plural(len(texts))})", file=out)
     for text in texts:
-        print(text, file=out)
+        print(text or NO_TEXT, file=out)
         print(RULE, file=out)
+    if post.picture is not None:
+        print(_picture_line(post, mastodon.media_limit(post.picture.kind)), file=out)
 
 
 def _show_bluesky(post: Post, out: TextIO) -> None:
     try:
-        parts = bluesky_parts(post.blocks)
+        parts = bluesky_parts(post.blocks) if post.blocks else [BlueskyPart("", [])]
     except ValueError as error:
         print("Bluesky (0 parts)", file=out)
         print(f"  cannot be relayed: {error}", file=out)
         return
     print(f"Bluesky ({_plural(len(parts))})", file=out)
     for part in parts:
-        print(part.text, file=out)
+        print(part.text or NO_TEXT, file=out)
         for facet in part.facets:
             print(_facet_line(part.text, facet), file=out)
         print(RULE, file=out)
+    if post.picture is not None:
+        limit = IMAGE_LIMIT if post.picture.kind is PictureKind.PHOTO else VIDEO_LIMIT
+        print(_picture_line(post, limit), file=out)
 
 
 def _collect(telegram: TelegramClient, sleep: Callable[[float], None]) -> list[dict[str, object]]:
@@ -182,24 +234,24 @@ def _collect(telegram: TelegramClient, sleep: Callable[[float], None]) -> list[d
 
 def dry_run(out: TextIO, sleep: Callable[[float], None] = time.sleep) -> None:
     """What the posts Telegram holds would become on each network (see `_collect` for how they
-    are fetched; nothing is confirmed). Mastodon's limit is asked for once, when a post needs it."""
+    are fetched; nothing is confirmed). Mastodon's limits (characters, file sizes) are each
+    asked for once, when a post needs them; no file is loaded from Telegram."""
     config = read_config(DRY_VARIABLES)
     channel = _channel(config["TELEGRAM_CHANNEL"], "TELEGRAM_CHANNEL")
     with http_client() as http:
         telegram = TelegramClient(http, config["TELEGRAM_BOT_TOKEN"])
-        mastodon = MastodonClient(http, config["MASTODON_URL"], "")
-        limit: list[int] = []
+        mastodon = _Mastodon(MastodonClient(http, config["MASTODON_URL"], ""))
         for update in _collect(telegram, sleep):
             number = update.get("update_id")
             if not isinstance(number, int) or isinstance(number, bool):
                 print("update ?: skipped (no update_id)", file=out)
                 continue
-            result = without_picture_support(read(update, channel))
+            result = read(update, channel)
             if isinstance(result, Skip):
                 print(f"update {number}: skipped ({result.reason.value})", file=out)
                 continue
             print(f"message {result.message_id}", file=out)
-            _show_mastodon(result, mastodon, limit, out)
+            _show_mastodon(result, mastodon, out)
             _show_bluesky(result, out)
 
 

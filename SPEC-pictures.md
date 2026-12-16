@@ -155,8 +155,14 @@ Alt: Stickler's window with a drum score
 
 19. `taaada relay --dry-run` prints for a post with a picture one line per network after the
     parts: the kind, width × height, size, the alternative text, and whether it is too large
-    for that network. It loads nothing from Telegram and needs no new variable: the sizes come
-    with the update, Mastodon's limits from the instance without a token.
+    for that network, and what would follow (the post goes without the picture; a picture
+    without text goes nowhere there, rule 15). It loads nothing from Telegram and needs no new
+    variable: the sizes come with the update, Mastodon's limits from the instance without a
+    token, asked for once and only when a post with a picture needs them. A size over what
+    Telegram hands out (20 MiB, rule 14) is too large for both networks, because the relay
+    could not load the file. A picture without text is shown as one part with no text. A post
+    that cannot be split gets no picture line; the output never shows a `file_id` or an
+    address of a file.
 
 ## What changes in `relay`
 

@@ -168,6 +168,7 @@ def serve(
     monkeypatch: pytest.MonkeyPatch,
     updates: list[dict[str, Any]],
     max_characters: int = 300,
+    media: dict[str, Any] | None = None,
     telegram_answer: Callable[[httpx.Request], httpx.Response] | None = None,
 ) -> list[httpx.Request]:
     """Replace the HTTP client of the command with one that answers like the three services
@@ -181,8 +182,10 @@ def serve(
                 return telegram_answer(request)
             return httpx.Response(200, json={"ok": True, "result": updates})
         if request.url.host == "social.example":
-            body = {"configuration": {"statuses": {"max_characters": max_characters}}}
-            return httpx.Response(200, json=body)
+            body: dict[str, Any] = {"statuses": {"max_characters": max_characters}}
+            if media is not None:
+                body["media_attachments"] = media
+            return httpx.Response(200, json={"configuration": body})
         return httpx.Response(500, json={})
 
     monkeypatch.setattr(
@@ -243,26 +246,356 @@ def media_post(**more: object) -> dict[str, Any]:
     return {"update_id": 8, "channel_post": {**message, **more}}
 
 
-def test_a_picture_without_text_is_one_skipped_line(monkeypatch: pytest.MonkeyPatch) -> None:
+FIXTURE_ENTITIES = [
+    {"type": "text_link", "offset": 9, "length": 5, "url": "https://example.com/notes"},
+    {"type": "hashtag", "offset": 16, "length": 8},
+]
+MEDIA = {"image_size_limit": 1000, "video_size_limit": 5000}
+"""Mastodon's file size limits in the tests: small, so that a size at and over them is easy."""
+
+
+def with_picture(
+    kind: str, size: int | None = 500, caption: str | None = None, number: int = 8, **more: object
+) -> dict[str, Any]:
+    """An update with a photo or a GIF ("gif") of 640 x 480; message id is number + 35."""
+    entry: dict[str, object] = {"file_id": "SECRET-FILE-ID", "width": 640, "height": 480}
+    if size is not None:
+        entry["file_size"] = size
+    fields: dict[str, object] = {"photo": [entry]} if kind == "photo" else {"animation": entry}
+    if caption is not None:
+        fields["caption"] = caption
+    update = media_post(**fields, **more)
+    update["update_id"] = number
+    update["channel_post"]["message_id"] = number + 35
+    return update
+
+
+def dry(
+    monkeypatch: pytest.MonkeyPatch,
+    updates: list[dict[str, Any]],
+    media: dict[str, Any] | None = MEDIA,
+    max_characters: int = 300,
+) -> tuple[str, list[httpx.Request]]:
+    """Run the dry run against the stand-ins; it must end with 0 and say nothing on stderr."""
     environment(monkeypatch, DRY_VARIABLES)
-    photo = [{"file_id": "f", "width": 4, "height": 3}]
-    serve(monkeypatch, [media_post(photo=photo, caption="Alt: A made-up picture")])
+    seen = serve(monkeypatch, updates, max_characters=max_characters, media=media)
     code, out, err = execute(dry_run=True)
     assert (code, err) == (0, "")
-    assert out == "update 8: skipped (no text)\n"
+    return out, seen
+
+
+def section(out: str, network: str) -> list[str]:
+    """The lines of one network's section, without its heading."""
+    lines = out.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"{network} ("))
+    rest = lines[start + 1 :]
+    ends = ("Mastodon (", "Bluesky (", "message ")
+    stop = next((i for i, line in enumerate(rest) if line.startswith(ends)), len(rest))
+    return rest[:stop]
+
+
+def picture_line(out: str, network: str) -> str:
+    """The one picture line of a section, which must be the last line of it."""
+    lines = section(out, network)
+    found = [line for line in lines if line.startswith("  picture:")]
+    assert len(found) == 1
+    assert lines[-1] == found[0]
+    return found[0]
+
+
+def instance_requests(seen: list[httpx.Request]) -> int:
+    return [r.url.host for r in seen].count("social.example")
+
+
+def test_a_photo_with_text_and_alt_text_is_shown_with_its_line_per_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    update = with_picture("photo", 500, "Hello\nAlt: A cat")
+    out, _ = dry(monkeypatch, [update])
+    assert out == (
+        "message 43\n"
+        "Mastodon (1 part)\n"
+        "Hello\n"
+        "---\n"
+        '  picture: photo, 640 x 480, 500 bytes, alt "A cat", within the limit of 1000 bytes\n'
+        "Bluesky (1 part)\n"
+        "Hello\n"
+        "---\n"
+        '  picture: photo, 640 x 480, 500 bytes, alt "A cat", within the limit of 2000000 bytes\n'
+    )
+
+
+def test_a_gif_alone_is_one_part_with_no_text_and_no_alt_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out, _ = dry(monkeypatch, [with_picture("gif", 300)])
+    assert out == (
+        "message 43\n"
+        "Mastodon (1 part)\n"
+        "  (no text)\n"
+        "---\n"
+        "  picture: GIF, 640 x 480, 300 bytes, no alt text, within the limit of 5000 bytes\n"
+        "Bluesky (1 part)\n"
+        "  (no text)\n"
+        "---\n"
+        "  picture: GIF, 640 x 480, 300 bytes, no alt text, within the limit of 300000000 bytes\n"
+    )
+
+
+def test_a_picture_too_large_for_bluesky_only_goes_there_without_the_picture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    media = {"image_size_limit": 3_000_000, "video_size_limit": 5000}
+    out, _ = dry(monkeypatch, [with_picture("photo", 2_000_001, "Hello")], media)
+    assert picture_line(out, "Mastodon") == (
+        "  picture: photo, 640 x 480, 2000001 bytes, no alt text, within the limit of 3000000 bytes"
+    )
+    assert picture_line(out, "Bluesky") == (
+        "  picture: photo, 640 x 480, 2000001 bytes, no alt text, "
+        "too large (the limit is 2000000 bytes), the post would go without the picture"
+    )
+
+
+def test_a_picture_too_large_and_without_text_says_nothing_would_be_posted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out, _ = dry(monkeypatch, [with_picture("photo", 2_000_001, "Alt: Big")])
+    assert out == (
+        "message 43\n"
+        "Mastodon (1 part)\n"
+        "  (no text)\n"
+        "---\n"
+        '  picture: photo, 640 x 480, 2000001 bytes, alt "Big", '
+        "too large (the limit is 1000 bytes), nothing would be posted here, the post has no text\n"
+        "Bluesky (1 part)\n"
+        "  (no text)\n"
+        "---\n"
+        '  picture: photo, 640 x 480, 2000001 bytes, alt "Big", '
+        "too large (the limit is 2000000 bytes), nothing would be posted here, "
+        "the post has no text\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "size", "too_large"),
+    [("photo", 1000, False), ("photo", 1001, True), ("gif", 5000, False), ("gif", 5001, True)],
+)
+def test_mastodon_checks_the_size_against_its_own_limit_by_kind(
+    monkeypatch: pytest.MonkeyPatch, kind: str, size: int, too_large: bool
+) -> None:
+    monkeypatch.setattr(command, "IMAGE_LIMIT", 10**9)
+    monkeypatch.setattr(command, "VIDEO_LIMIT", 10**9)
+    out, _ = dry(monkeypatch, [with_picture(kind, size, "Hello")])
+    line = picture_line(out, "Mastodon")
+    assert ("too large" in line) is too_large
+    assert ("within the limit" in line) is not too_large
+    assert "Telegram" not in line
+    assert "too large" not in picture_line(out, "Bluesky")
+
+
+@pytest.mark.parametrize(
+    ("kind", "size", "too_large"),
+    [("photo", 2_000_000, False), ("photo", 2_000_001, True)],
+)
+def test_bluesky_checks_a_photo_against_the_image_limit(
+    monkeypatch: pytest.MonkeyPatch, kind: str, size: int, too_large: bool
+) -> None:
+    media = {"image_size_limit": 10**9, "video_size_limit": 10**9}
+    out, _ = dry(monkeypatch, [with_picture(kind, size, "Hello")], media)
+    line = picture_line(out, "Bluesky")
+    assert ("too large (the limit is 2000000 bytes)" in line) is too_large
+    assert ("within the limit of 2000000 bytes" in line) is not too_large
+    assert "too large" not in picture_line(out, "Mastodon")
+
+
+@pytest.mark.parametrize(("size", "too_large"), [(7000, False), (7001, True)])
+def test_bluesky_checks_a_gif_against_the_video_limit(
+    monkeypatch: pytest.MonkeyPatch, size: int, too_large: bool
+) -> None:
+    monkeypatch.setattr(command, "VIDEO_LIMIT", 7000)
+    monkeypatch.setattr(command, "IMAGE_LIMIT", 1)
+    media = {"image_size_limit": 10**9, "video_size_limit": 10**9}
+    out, _ = dry(monkeypatch, [with_picture("gif", size, "Hello")], media)
+    line = picture_line(out, "Bluesky")
+    assert ("too large (the limit is 7000 bytes)" in line) is too_large
+    assert ("within the limit of 7000 bytes" in line) is not too_large
+
+
+def test_a_gif_is_not_checked_against_the_image_limit_and_a_photo_not_against_the_video_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    media = {"image_size_limit": 10, "video_size_limit": 10**9}
+    out, _ = dry(monkeypatch, [with_picture("gif", 500, "Hello")], media)
+    assert "within the limit of 1000000000 bytes" in picture_line(out, "Mastodon")
+    media = {"image_size_limit": 10**9, "video_size_limit": 10}
+    out, _ = dry(monkeypatch, [with_picture("photo", 500, "Hello")], media)
+    assert "within the limit of 1000000000 bytes" in picture_line(out, "Mastodon")
+
+
+def test_a_limit_mastodon_does_not_name_is_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    out, _ = dry(monkeypatch, [with_picture("photo", 10**7, "Hello")], media=None)
+    assert picture_line(out, "Mastodon") == (
+        "  picture: photo, 640 x 480, 10000000 bytes, no alt text, limit not known, not checked"
+    )
+    assert "too large" in picture_line(out, "Bluesky")
+
+
+def test_a_size_over_what_telegram_hands_out_is_too_large_for_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(command, "VIDEO_LIMIT", 10**9)
+    media = {"image_size_limit": 10**9, "video_size_limit": 10**9}
+    limit = 20 * 1024 * 1024
+    out, _ = dry(monkeypatch, [with_picture("gif", limit, "Hello")], media)
+    assert "within the limit" in picture_line(out, "Mastodon")
+    assert "within the limit" in picture_line(out, "Bluesky")
+    out, _ = dry(monkeypatch, [with_picture("gif", limit + 1, "Hello")], media)
+    for network in ("Mastodon", "Bluesky"):
+        assert picture_line(out, network).endswith(
+            f"{limit + 1} bytes, no alt text, "
+            f"too large (Telegram hands out no file over {limit} bytes), "
+            "the post would go without the picture"
+        )
+    out, _ = dry(monkeypatch, [with_picture("gif", limit + 1)], None)
+    assert "too large (Telegram" in picture_line(out, "Mastodon")
+    assert "nothing would be posted here" in picture_line(out, "Mastodon")
+
+
+def test_an_unknown_size_is_said_and_not_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    out, _ = dry(monkeypatch, [with_picture("photo", None, "Hello")])
+    assert picture_line(out, "Mastodon") == (
+        "  picture: photo, 640 x 480, size unknown, no alt text, "
+        "not checked against the limit of 1000 bytes"
+    )
+    assert picture_line(out, "Bluesky") == (
+        "  picture: photo, 640 x 480, size unknown, no alt text, "
+        "not checked against the limit of 2000000 bytes"
+    )
+    out, _ = dry(monkeypatch, [with_picture("photo", None, "Hello")], media=None)
+    assert picture_line(out, "Mastodon").endswith(
+        "size unknown, no alt text, limit not known, not checked"
+    )
+
+
+def test_the_alternative_text_is_one_quoted_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    out, _ = dry(monkeypatch, [with_picture("photo", 5, 'Hi\nAlt: He said "hi" \\ ü')])
+    assert 'alt "He said \\"hi\\" \\\\ ü"' in picture_line(out, "Bluesky")
+
+
+def test_a_thread_with_a_picture_has_one_picture_line_at_the_end_of_each_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    update = with_picture("photo", 500, FIXTURE_TEXT, caption_entities=FIXTURE_ENTITIES)
+    out, _ = dry(monkeypatch, [update])
+    assert "Mastodon (2 parts)" in out and "Bluesky (2 parts)" in out
+    assert out.count("  picture:") == 2
+    for network in ("Mastodon", "Bluesky"):
+        assert picture_line(out, network).startswith("  picture: photo, 640 x 480, 500 bytes")
+        assert section(out, network)[-2] == "---"
+    assert out.count("(2/2)") == 2
+    assert "  link notes -> https://example.com/notes" in section(out, "Bluesky")
+
+
+def test_two_pictures_ask_mastodon_for_its_limits_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    updates = [with_picture("photo", 5, "One", 8), with_picture("gif", 5, "Two", 9)]
+    out, seen = dry(monkeypatch, updates)
+    assert out.count("  picture:") == 4
+    assert instance_requests(seen) == 2  # the characters and the media limits, once each
+    assert all(r.method == "GET" for r in seen if r.url.host == "social.example")
+    assert not any(MASTODON_TOKEN in str(r.headers) for r in seen)
+
+
+def test_a_picture_alone_asks_only_for_the_media_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    _, seen = dry(monkeypatch, [with_picture("photo", 5), with_picture("gif", 5, number=9)])
+    assert instance_requests(seen) == 1
+
+
+def test_a_post_without_a_picture_asks_only_for_the_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    out, seen = dry(monkeypatch, [FIXTURE])
+    assert "picture" not in out
+    assert instance_requests(seen) == 1
+
+
+def test_a_post_without_a_picture_prints_what_it_printed_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    update = media_post(text="Plain.")
+    out, _ = dry(monkeypatch, [update], media=None)
+    assert out == "message 43\nMastodon (1 part)\nPlain.\n---\nBluesky (1 part)\nPlain.\n---\n"
+
+
+def test_a_mastodon_error_on_the_media_limits_ends_the_dry_run_with_1(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environment(monkeypatch, DRY_VARIABLES)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.telegram.org":
+            return httpx.Response(200, json={"ok": True, "result": [with_picture("photo", 5)]})
+        return httpx.Response(404, json={"error": "gone"})
+
+    monkeypatch.setattr(
+        command, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    code, _, err = execute(dry_run=True)
+    assert code == 1
+    assert err == "taaada: error: Mastodon answered 404: gone\n"
+
+
+def test_a_post_that_cannot_be_split_keeps_its_output_and_gets_no_picture_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    update = with_picture("photo", 5, FIXTURE_TEXT, caption_entities=FIXTURE_ENTITIES)
+    out, seen = dry(monkeypatch, [update], max_characters=10)
+    assert section(out, "Mastodon") == ["  cannot be relayed: the reserve leaves no room: 11 of 10"]
+    assert "Mastodon (0 parts)" in out
+    assert "picture" in picture_line(out, "Bluesky")
+    assert instance_requests(seen) == 1  # the media limits are not needed
+
+
+def test_bluesky_that_cannot_relay_gets_no_picture_line(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(blocks: object) -> list[object]:
+        raise ValueError("too much")
+
+    monkeypatch.setattr(command, "bluesky_parts", refuse)
+    out, _ = dry(monkeypatch, [with_picture("photo", 5, "Hello")])
+    assert out.endswith("Bluesky (0 parts)\n  cannot be relayed: too much\n")
+    assert out.count("  picture:") == 1
+
+
+def test_an_album_post_is_shown_with_its_own_picture_and_a_follow_up_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = with_picture("photo", 5, "Two pictures", 8, media_group_id="g")
+    second = with_picture("photo", 5, None, 9, media_group_id="g")
+    out, _ = dry(monkeypatch, [first, second])
+    assert out.count("message 43\n") == 1
+    assert out.count("  picture: photo, 640 x 480, 5 bytes") == 2
+    assert out.endswith("update 9: skipped (album follow-up)\n")
+
+
+def test_the_dry_run_loads_nothing_and_shows_no_file_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    updates = [with_picture("photo", 5, "Hello"), with_picture("gif", 5, number=9)]
+    out, seen = dry(monkeypatch, updates)
+    assert {r.url.host for r in seen} == {"api.telegram.org", "social.example"}
+    assert not any("getFile" in str(r.url) or "/file/" in str(r.url) for r in seen)
+    assert all(r.url.path.endswith("getUpdates") for r in seen if r.url.host == "api.telegram.org")
+    assert "SECRET-FILE-ID" not in out
+    assert BOT_TOKEN not in out and "api.telegram.org" not in out
 
 
 def test_a_picture_with_text_is_shown_as_its_caption_without_the_line(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    environment(monkeypatch, DRY_VARIABLES)
-    animation = {"file_id": "f", "width": 4, "height": 3}
     caption = "Hello there\nAlt: A made-up picture"
-    serve(monkeypatch, [media_post(animation=animation, caption=caption)])
-    code, out, _ = execute(dry_run=True)
-    assert code == 0
+    out, _ = dry(monkeypatch, [with_picture("gif", 5, caption)])
     assert out.count("Hello there") == 2
-    assert "Alt" not in out and "made-up" not in out
+    assert "Alt:" not in out
+    # the alternative text is in the picture lines only
+    assert out.count("made-up") == 2
+    assert all(line.startswith("  picture:") for line in out.splitlines() if "made-up" in line)
 
 
 def test_an_update_without_an_id_is_skipped(monkeypatch: pytest.MonkeyPatch) -> None:

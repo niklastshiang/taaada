@@ -140,7 +140,12 @@ A task is not briefed before its dependencies are done and reviewed.
     a restart. An album report needs `album` and a picture. A limit Mastodon does not name is
     `None`, not checked here. Both clients have their own `PictureRefusedError`. Whether
     `bluesky_parts` can give a part with an empty text is not checked yet.
-- [ ] **pictures-8: The dry run** (S)
+- [x] **pictures-8: The dry run** (S): done 2026-12-16; each network's section of a post with a
+  picture ends with one indented line (kind, width x height, size or "size unknown", alt text as a
+  quoted string or "no alt text", too large with the limit named or within the limit, and what
+  would follow); a picture without text is one part shown as `(no text)`; Mastodon's character
+  limit and media limits are each asked for once, only when needed; a size over
+  `MAX_FILE_BYTES` is too large for both; `without_picture_support` is gone. Mutation score 97.7 %.
   - Depends on: pictures-7 (the size check).
   - Acceptance: rule 19. After the parts, one line per network for a post with a picture:
     the kind, width × height, size, the alternative text, and whether it is too large for that

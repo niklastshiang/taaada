@@ -46,8 +46,9 @@ the bot, prints for each the parts it would send to each network (on Bluesky wit
 tags), and ends. Telegram does not always hand over every waiting update at once (seen on
 2026-12-11: one poll brought six posts, the next two only one), so the pass polls until two
 polls in a row bring nothing new, at most five times, and prints the posts in update order. It confirms nothing to Telegram and writes no state, so a dry run can be
-repeated; it needs only `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL` and `MASTODON_URL` (for the
-instance's limit, read without a token). One pass rather than a loop (2026-12-11): without
+repeated; for a post with a picture each network's section also ends with one line about the
+picture (SPEC-pictures.md, rule 19), and nothing is loaded from Telegram; it needs only `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL` and `MASTODON_URL` (for the
+instance's limits, read without a token). One pass rather than a loop (2026-12-11): without
 confirming, every poll would return the same posts again. `rollout` runs `taaada relay` as a
 service. A missing or malformed variable ends the command with exit code 2 and names the
 variable, never its value.
