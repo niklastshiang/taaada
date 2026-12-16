@@ -13,7 +13,8 @@ jobs:
   check:
     # One job, on Linux: the server and the runners are Linux and Taaada runs nowhere else (ADR 0006).
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    # The mutation run alone took over 20 minutes on 2026-12-16 (11 to 17 minutes before).
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
