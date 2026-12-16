@@ -1,16 +1,33 @@
 """Tests for `relay.loop`: the relay loop, with stand-ins for Telegram, Mastodon and Bluesky and a
-clock the test controls. No test sleeps and none reaches the network."""
+clock the test controls. No test sleeps and none reaches the network. The stand-ins are in
+`loop_rig.py`; the tests of pictures are in `test_pictures_loop.py`."""
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from loop_rig import (
+    CHANNEL,
+    DATE,
+    LONG,
+    OWNER,
+    TOKEN,
+    A,
+    B,
+    C,
+    Clock,
+    Rig,
+    channel_post,
+    down,
+    part_texts,
+    refused,
+    restart,
+    rig,
+)
 
 from taaada.relay.bluesky import BlueskyPart
 from taaada.relay.bluesky_api import BlueskyError, Ref, record_key
 from taaada.relay.loop import Relay
-from taaada.relay.mastodon_api import MastodonError, idempotency_key
+from taaada.relay.mastodon_api import idempotency_key
 from taaada.relay.state import (
     PostedPart,
     State,
@@ -22,193 +39,6 @@ from taaada.relay.state import (
 )
 from taaada.split import Block, Run
 from taaada.telegram import TelegramError
-
-CHANNEL = -1001
-OWNER = 42
-TOKEN = "123456:TEST-not-a-real-token"  # obviously fake
-DATE = 1_700_000_000
-A, B, C = "a" * 200, "b" * 200, "c" * 200
-LONG = f"{A}\n\n{B}\n\n{C}"
-
-
-def down(status: int = 503, retry_after: float | None = None) -> MastodonError:
-    return MastodonError(
-        "Mastodon answered 5xx", status=status, retryable=True, retry_after=retry_after
-    )
-
-
-def refused() -> MastodonError:
-    return MastodonError("Mastodon answered 401: bad token", status=401, retryable=False)
-
-
-@dataclass
-class Clock:
-    now: float = 1_000_000.0
-    slept: list[float] = field(default_factory=list)
-
-    def sleep(self, seconds: float) -> None:
-        self.slept.append(seconds)
-        self.now += seconds
-
-
-class FakeTelegram:
-    def __init__(self) -> None:
-        self.updates: list[dict[str, object]] = []
-        self.calls: list[tuple[int, int, list[str]]] = []
-        self.sent: list[tuple[int | str, str]] = []
-        self.poll_errors: list[TelegramError] = []
-        self.send_fails = False
-
-    def get_updates(
-        self, offset: int, timeout: int, allowed_updates: Sequence[str]
-    ) -> list[dict[str, object]]:
-        self.calls.append((offset, timeout, list(allowed_updates)))
-        if self.poll_errors:
-            raise self.poll_errors.pop(0)
-        return [
-            u for u in self.updates if isinstance(u["update_id"], int) and u["update_id"] >= offset
-        ]
-
-    def send_message(
-        self, chat: int | str, html: str, *, silent: bool = False, link_preview: bool = False
-    ) -> int:
-        if self.send_fails:
-            raise TelegramError("Telegram answered 403: bot was blocked")
-        self.sent.append((chat, html))
-        return len(self.sent)
-
-
-class FakeMastodon:
-    def __init__(self, clock: Clock, limit: int = 250) -> None:
-        self.clock = clock
-        self.limit = limit
-        self.limit_calls = 0
-        self.script: list[MastodonError | None] = []
-        self.always: MastodonError | None = None
-        self.posted: list[tuple[str, str | None, str]] = []
-        self.times: list[float] = []
-
-    def max_characters(self) -> int:
-        self.limit_calls += 1
-        return self.limit
-
-    def post(self, text: str, in_reply_to: str | None, idempotency_key: str) -> str:
-        self.times.append(self.clock.now)
-        outcome = self.script.pop(0) if self.script else self.always
-        if outcome is not None:
-            raise outcome
-        self.posted.append((text, in_reply_to, idempotency_key))
-        return f"m{len(self.posted)}"
-
-
-class FakeBluesky:
-    def __init__(self, clock: Clock) -> None:
-        self.clock = clock
-        self.records: dict[str, Ref] = {}
-        self.script: list[BlueskyError | None] = []
-        self.posted: list[tuple[BlueskyPart, str, str, Ref | None, Ref | None]] = []
-        self.found: list[str] = []
-        self.times: list[float] = []
-
-    def find(self, rkey: str) -> Ref | None:
-        self.found.append(rkey)
-        return self.records.get(rkey)
-
-    def post(
-        self, part: BlueskyPart, created_at: str, rkey: str, root: Ref | None, parent: Ref | None
-    ) -> Ref:
-        self.times.append(self.clock.now)
-        outcome = self.script.pop(0) if self.script else None
-        if outcome is not None:
-            raise outcome
-        ref = Ref(f"at://did/app.bsky.feed.post/{rkey}", f"cid-{rkey}")
-        self.records[rkey] = ref
-        self.posted.append((part, created_at, rkey, root, parent))
-        return ref
-
-
-@dataclass
-class Rig:
-    relay: Relay
-    clock: Clock
-    telegram: FakeTelegram
-    mastodon: FakeMastodon
-    bluesky: FakeBluesky
-    logs: list[str]
-    path: Path
-
-    def state(self) -> State:
-        return load(self.path)
-
-    def steps(self, count: int) -> None:
-        for _ in range(count):
-            self.relay.step()
-
-    def until(self, done: str, limit: int = 100_000) -> None:
-        """Step until the post of that message id is gone from the state (confirmed)."""
-        for _ in range(limit):
-            self.relay.step()
-            if int(done) not in self.state().posts and self.state().offset > 0:
-                return
-        raise AssertionError("never finished")
-
-
-def rig(tmp_path: Path, clock: Clock | None = None) -> Rig:
-    clock = clock or Clock()
-    telegram = FakeTelegram()
-    mastodon = FakeMastodon(clock)
-    bluesky = FakeBluesky(clock)
-    logs: list[str] = []
-    path = tmp_path / "state.json"
-    return Rig(
-        restart(path, clock, telegram, mastodon, bluesky, logs),
-        clock,
-        telegram,
-        mastodon,
-        bluesky,
-        logs,
-        path,
-    )
-
-
-def restart(
-    path: Path,
-    clock: Clock,
-    telegram: FakeTelegram,
-    mastodon: FakeMastodon,
-    bluesky: FakeBluesky,
-    logs: list[str],
-) -> Relay:
-    return Relay(
-        telegram=telegram,
-        mastodon=mastodon,
-        bluesky=bluesky,
-        channel=CHANNEL,
-        owner_id=OWNER,
-        state_path=path,
-        now=lambda: clock.now,
-        sleep=clock.sleep,
-        log=logs.append,
-    )
-
-
-def channel_post(
-    update_id: int, message_id: int, text: str, chat: int = CHANNEL
-) -> dict[str, object]:
-    return {
-        "update_id": update_id,
-        "channel_post": {
-            "message_id": message_id,
-            "date": DATE,
-            "chat": {"id": chat, "type": "channel"},
-            "text": text,
-        },
-    }
-
-
-def part_texts(texts: Sequence[str]) -> list[str]:
-    return [f"{text}\n\n({i}/{len(texts)})" for i, text in enumerate(texts, 1)]
-
 
 # --- a new post
 
@@ -299,7 +129,7 @@ def picture_post(update_id: int, message_id: int, caption: str) -> dict[str, obj
 
 
 @pytest.mark.parametrize("caption", ["", "Alt: A made-up picture", "  \n Alt:"])
-def test_a_picture_without_text_is_not_relayed_and_is_no_error(
+def test_a_picture_without_text_is_relayed_as_the_picture_alone(
     tmp_path: Path, caption: str
 ) -> None:
     r = rig(tmp_path)
@@ -307,9 +137,11 @@ def test_a_picture_without_text_is_not_relayed_and_is_no_error(
     r.relay.step()
     assert r.state().offset == 11
     assert r.state().posts == {}
-    assert r.mastodon.posted == [] and r.bluesky.posted == []
+    assert [text for text, _, _ in r.mastodon.posted] == [""]
+    assert [part.text for part, *_ in r.bluesky.posted] == [""]
+    assert r.mastodon.media == ["media1"] and len(r.bluesky.uploads) == 1
     assert r.telegram.sent == []
-    assert "skipped update_id=10: no text" in r.logs
+    assert not any("skipped" in line for line in r.logs)
 
 
 def test_a_picture_without_text_waits_behind_an_unfinished_post(tmp_path: Path) -> None:
@@ -683,7 +515,7 @@ def test_no_room_is_reported_and_logged_with_exact_words(tmp_path: Path) -> None
         'Mastodon: the post "this will not fit" refused, no retry: '
         "no room: the reserve leaves no room: 7 of 3"
     )
-    assert r.state().posts[5].mastodon.last_report == "refused"
+    assert r.state().posts[5].mastodon.reports == ("refused",)
     assert r.state().posts[5].mastodon.status == "given_up"
     [line] = [x for x in r.logs if x.startswith("gave up")]
     assert line == (
@@ -713,7 +545,7 @@ def test_a_refusal_is_reported_once_with_its_word_and_kept_as_the_last_report(
     bluesky_stalled(r)
     r.telegram.updates = [channel_post(1, 5, "hello")]
     r.relay.step()
-    assert r.state().posts[5].mastodon.last_report == "refused"
+    assert r.state().posts[5].mastodon.reports == ("refused",)
     assert [m for m in r.telegram.sent if m[1].startswith("Mastodon")] == [
         (OWNER, 'Mastodon: the post "hello" refused, no retry: Mastodon answered 401: bad token')
     ]
@@ -725,7 +557,7 @@ def test_a_retryable_failure_is_logged_and_reported_in_exact_words(tmp_path: Pat
     r.mastodon.script = [None, down(), down()]
     r.telegram.updates = [channel_post(1, 5, LONG)]
     r.relay.step()
-    assert r.state().posts[5].mastodon.last_report == "failed"
+    assert r.state().posts[5].mastodon.reports == ("failed",)
     assert (
         "failed message_id=5 network=mastodon parts=1 retry_in=60s: Mastodon answered 5xx" in r.logs
     )
@@ -776,7 +608,7 @@ def test_it_keeps_trying_when_the_failures_are_one_second_short_of_24_hours(
 def test_it_gives_up_when_the_failures_are_exactly_24_hours_old(tmp_path: Path) -> None:
     r = stalled_mastodon(tmp_path, 1_000_000 + 24 * 3600)
     assert r.state().posts[5].mastodon.status == "given_up"
-    assert r.state().posts[5].mastodon.last_report == "given_up"
+    assert r.state().posts[5].mastodon.reports == ("failed", "given_up")
     assert r.telegram.sent[-1] == (
         OWNER,
         'Mastodon: the post "hello" given up, it will not be posted: Mastodon answered 5xx',

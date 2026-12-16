@@ -32,9 +32,10 @@ Mastodon (public, three posts as a thread)        Bluesky (four posts as a threa
 - A post that needs more than one part becomes a thread: each next part replies to the one
   before, and every part ends with a line of its own, `(1/3)`, `(2/3)`, `(3/3)` (owner, 2026-12-10). A post that fits
   one part has no number.
-- A post with a picture is relayed as its caption; the picture is missing until version 3. A
-  picture without a caption is not relayed. An album (several pictures sent together) is relayed
-  once, with the caption it carries.
+- A post with a photo or a GIF is relayed with the picture on its first part (version 3,
+  [SPEC-pictures.md](SPEC-pictures.md)); a picture without a caption is relayed as the picture
+  alone. An album (several pictures sent together) is relayed once, with the caption it carries
+  and its first picture; the owner is told that the others are not relayed.
 
 ## Interface
 
@@ -58,7 +59,7 @@ variable, never its value.
 | `TELEGRAM_BOT_TOKEN` | the bot that also announces releases in the channel (see *Behaviour that keeps it safe*, 1) |
 | `TELEGRAM_CHANNEL` | the channel whose posts are relayed, `@name` or id; posts from any other chat are ignored |
 | `TELEGRAM_OWNER_ID` | the owner's Telegram user id, for reports |
-| `MASTODON_URL`, `MASTODON_TOKEN` | the instance and a token with the scope `write:statuses` only |
+| `MASTODON_URL`, `MASTODON_TOKEN` | the instance and a token with the scopes `write:statuses` and `write:media` (the second for pictures, version 3), and no other that can write |
 | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | the account and an app password without `privileged` |
 | `TAAADA_STATE` | the path of the state file |
 
@@ -122,9 +123,11 @@ state, and the loop.
 
 8. **The state file** holds Telegram's offset, the time of the last poll that Telegram
    answered, and, for every post not yet finished on both networks, its blocks, date and which
-   parts each network already has, with their ids. The blocks are there so that a restart late
+   parts each network already has, with their ids, and the kinds of report already sent on each
+   network (rule 11). The blocks are there so that a restart late
    in a long outage, when Telegram may have dropped the update, still has the post (owner,
-   2026-12-11). It is written after every
+   2026-12-11). A post with a picture keeps the picture's `file_id` and the rest too
+   (SPEC-pictures.md, rule 18), never the file. It is written after every
    part, atomically (a new file, then a rename). An update is confirmed to Telegram (offset
    past it) only when the post is finished on both networks or given up.
 9. **After a pause** (a restart, the server down) the service reads the state, finishes the
@@ -137,19 +140,23 @@ state, and the loop.
     most an hour apart, for up to 24 hours; a 429 waits for `Retry-After` or the rate-limit
     reset where given. A refusal that will not change by waiting (401, 403, 422, a post the
     network rejects) is not tried again.
-11. **Reports.** The bot sends the owner a private message when a post fails on a network for
-    the first time, when it gives up on it, and when a refusal will not change by waiting; each
-    names the network, the start of the post and the reason, never a token or a raw answer. It
-    sends at most one message per post and network and state, so an outage of a day is a
-    handful of messages. The owner has to start a chat with the bot once, or it cannot write to
-    him (the reports then go to the log only).
+11. **Reports.** The bot sends the owner a private message when a post fails on a network for the
+    first time, when it gives up on it, and when a refusal will not change by waiting; each names
+    the network, the start of the post and the reason, never a token or a raw answer. It sends at
+    most one message per post, network and kind of report, and the state keeps the kinds already
+    sent, so a restart sends none of them again; an outage of a day is a handful of messages. The
+    kinds of version 3 (a picture too large, refused, only the first picture of an album) are in
+    SPEC-pictures.md, rule 17. A post that is only a picture is named as "the picture without text",
+    with the start of its alternative text if it has one. The owner has to start a chat with the bot
+    once, or it cannot write to him (the reports then go to the log only).
 
 ## What is not relayed
 
 12. A post from any chat but `TELEGRAM_CHANNEL`; a forwarded post (`forward_origin` set, or
-    `is_automatic_forward`); an edit (`edited_channel_post` is not even asked for); a post
-    without text or caption (a sticker, a picture alone, a poll); further posts of an album
-    beyond the one that carries the caption.
+    `is_automatic_forward`); an edit (`edited_channel_post` is not even asked for); a post without
+    text or caption and without a photo or a GIF (a sticker, a poll, a video, a file); further posts
+    of an album beyond the one that carries the caption. A photo or a GIF alone is relayed, as the
+    picture without text (SPEC-pictures.md).
 
 ## Behaviour that keeps it safe
 
@@ -164,8 +171,8 @@ state, and the loop.
 3. Posts are data. Nothing in them is run; a link facet is written only for `http` and `https`.
 4. No token, password or raw answer appears in a log line, a report, an exception or the dry
    run. The tokens come from the environment only.
-5. Tokens with the least rights: Mastodon `write:statuses`; a Bluesky app password that is not
-   `privileged`; the bot can post in the channel and nothing else.
+5. Tokens with the least rights: Mastodon `write:statuses` and `write:media`; a Bluesky app
+   password that is not `privileged`; the bot can post in the channel and nothing else.
 
 ## Success criteria
 
@@ -180,8 +187,8 @@ Automatic (the networks and Telegram replaced by stand-ins):
 - Link facets point at exactly the bytes of their words, also after emoji and umlauts.
 - A restart after part 2 of 3 on Bluesky posts part 3 as a reply to part 2 and nothing twice;
   the same for Mastodon.
-- Forwards, edits, posts from another chat, posts without text and album posts after the first
-  are not relayed.
+- Forwards, edits, posts from another chat, posts without text and without a picture, and album
+  posts after the first are not relayed.
 - A 5xx is retried on the schedule on a clock the test controls; a 401 is not; each sends the
   report once.
 - No test output, log line or report contains a token.
@@ -196,7 +203,8 @@ By hand, before version 2 is done:
 
 ## Out of scope (deferred)
 
-- Pictures and other media: version 3 (`pictures`).
+- Media other than a photo or a GIF (videos, stickers, files); photos and GIFs are version 3
+  (`pictures`).
 - Following edits or deletions (owner, 2026-12-10, and the intent).
 - Link cards on Bluesky (`app.bsky.embed.external`); Mastodon makes its own.
 - Mentions: they are relayed as text; a Telegram name means nothing on the other networks.

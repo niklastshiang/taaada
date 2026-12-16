@@ -76,13 +76,13 @@ def test_json_shape() -> None:
                     "status": "pending",
                     "parts": [],
                     "first_failure": None,
-                    "last_report": None,
+                    "reports": [],
                 },
                 "bluesky": {
                     "status": "pending",
                     "parts": [{"ref": "at://x/1", "cid": "c"}],
                     "first_failure": None,
-                    "last_report": None,
+                    "reports": [],
                 },
             }
         },
@@ -234,8 +234,8 @@ def corrupt_cases() -> list[Any]:
         lambda d: d["posts"]["100"]["mastodon"].update(parts=[{"ref": "a"}]),
         lambda d: d["posts"]["100"]["mastodon"].update(parts=[{"ref": "a", "cid": 3}]),
         lambda d: d["posts"]["100"]["bluesky"].update(first_failure="now"),
-        lambda d: d["posts"]["100"]["bluesky"].update(last_report=5),
-        lambda d: d["posts"]["100"]["bluesky"].pop("last_report"),
+        lambda d: d["posts"]["100"]["bluesky"].update(reports=5),
+        lambda d: d["posts"]["100"]["bluesky"].pop("reports"),
         lambda d: d["posts"]["100"].pop("bluesky"),
         lambda d: d["posts"].update(abc=d["posts"]["100"]),
     ]
@@ -287,14 +287,14 @@ def test_progress_and_changes_address_each_network_on_its_own() -> None:
     s = record_report(s, 1, "bluesky", "failed")
     s = mark(s, 1, "bluesky", "given_up")
     assert s.posts[1].mastodon == Progress()
-    assert s.posts[1].bluesky == Progress(status="given_up", last_report="failed")
+    assert s.posts[1].bluesky == Progress(status="given_up", reports=("failed",))
     assert s.posts[1].progress("bluesky") is s.posts[1].bluesky
     assert s.posts[1].progress("mastodon") is s.posts[1].mastodon
     s = record_report(s, 1, "mastodon", "late")
-    assert s.posts[1].mastodon == Progress(last_report="late")
-    assert s.posts[1].bluesky.last_report == "failed"
+    assert s.posts[1].mastodon == Progress(reports=("late",))
+    assert s.posts[1].bluesky.reports == ("failed",)
     s = mark(s, 1, "mastodon", "done")
-    assert s.posts[1].mastodon == Progress(status="done", last_report="late")
+    assert s.posts[1].mastodon == Progress(status="done", reports=("late",))
 
 
 def test_the_file_text_is_indented_sorted_and_ends_with_a_newline() -> None:
@@ -308,7 +308,7 @@ def test_the_file_text_is_indented_sorted_and_ends_with_a_newline() -> None:
     assert lines[3] == '  "posts": {'
     assert lines[4] == '    "100": {'  # keys sort as text
     assert text.index('"bluesky"') < text.index('"mastodon"')
-    assert text.index('"first_failure"') < text.index('"last_report"') < text.index('"parts"')
+    assert text.index('"first_failure"') < text.index('"parts"') < text.index('"reports"')
     assert text.index('"posts"') < text.index('"version"')
 
 
@@ -355,8 +355,8 @@ def test_the_file_text_is_indented_sorted_and_ends_with_a_newline() -> None:
             r"^post 100, bluesky: 'first_failure' has the wrong type$",
         ),
         (
-            lambda d: d["posts"]["100"]["bluesky"].update(last_report=5),
-            r"^post 100, bluesky: 'last_report' has the wrong type$",
+            lambda d: d["posts"]["100"]["bluesky"].update(reports=5),
+            r"^post 100, bluesky: 'reports' has the wrong type$",
         ),
     ],
 )
@@ -646,6 +646,17 @@ def valid_v3() -> Any:
     return json.loads(to_json(with_pictures()))
 
 
+def as_older(data: Any, version: int) -> Any:
+    """A version-3 document written as version 1 or 2 was: a progress has `last_report` (the
+    last of the reports, or null) where version 3 has `reports`."""
+    data["version"] = version
+    for post in data["posts"].values():
+        for network in ("mastodon", "bluesky"):
+            reports = post[network].pop("reports")
+            post[network]["last_report"] = reports[-1] if reports else None
+    return data
+
+
 def test_a_post_keeps_its_picture_alt_and_album_mark() -> None:
     posts = with_pictures().posts
     assert (posts[100].picture, posts[100].alt, posts[100].album) == (PHOTO, "A cat", False)
@@ -724,8 +735,7 @@ def test_the_picture_fields_are_written_in_sorted_order() -> None:
 
 
 def test_a_version_2_file_is_read_without_pictures() -> None:
-    data = valid_v3()
-    data["version"] = 2
+    data = as_older(valid_v3(), 2)
     loaded = from_json(json.dumps(data))
     assert loaded.posts.keys() == {100, 101, 102}
     for post in loaded.posts.values():
@@ -736,8 +746,7 @@ def test_a_version_2_file_is_read_without_pictures() -> None:
 
 
 def test_a_version_2_file_without_the_picture_keys_loads() -> None:
-    data = valid_v3()
-    data["version"] = 2
+    data = as_older(valid_v3(), 2)
     for post in data["posts"].values():
         for key in ("picture", "alt", "album"):
             del post[key]
@@ -745,8 +754,7 @@ def test_a_version_2_file_without_the_picture_keys_loads() -> None:
 
 
 def test_a_version_2_file_ignores_malformed_picture_fields() -> None:
-    data = valid_v3()
-    data["version"] = 2
+    data = as_older(valid_v3(), 2)
     data["posts"]["100"]["picture"] = {"kind": "nope"}
     data["posts"]["100"]["alt"] = 5
     data["posts"]["100"]["album"] = "yes"
@@ -754,8 +762,7 @@ def test_a_version_2_file_ignores_malformed_picture_fields() -> None:
 
 
 def test_a_version_1_file_ignores_picture_fields_too() -> None:
-    data = valid_v3()
-    data["version"] = 1
+    data = as_older(valid_v3(), 1)
     del data["last_poll"]
     for post in data["posts"].values():
         del post["date"], post["blocks"]
@@ -907,3 +914,88 @@ def test_a_malformed_picture_entry_resets_and_writes_nothing(tmp_path: Path) -> 
         load(path)
     assert path.read_text() == text
     assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+# --- the kinds of report already sent (version 3) -----------------------------------------------
+
+
+def test_the_reports_of_a_progress_are_kept_in_the_order_they_were_sent() -> None:
+    s = add_post(State(), 1, 1)
+    for kind in ("too_large", "failed", "given_up"):
+        s = record_report(s, 1, "mastodon", kind)
+    assert s.posts[1].mastodon.reports == ("too_large", "failed", "given_up")
+    assert s.posts[1].bluesky.reports == ()
+
+
+def test_a_report_is_noted_once() -> None:
+    s = add_post(State(), 1, 1)
+    s = record_report(record_report(s, 1, "bluesky", "failed"), 1, "bluesky", "refused")
+    assert record_report(s, 1, "bluesky", "failed") == s
+    assert s.posts[1].bluesky.reports == ("failed", "refused")
+
+
+def test_the_reports_are_written_as_a_list_and_round_trip(tmp_path: Path) -> None:
+    s = add_post(State(), 1, 1)
+    for kind in ("too_large", "failed"):
+        s = record_report(s, 1, "bluesky", kind)
+    document = json.loads(to_json(s))
+    assert document["posts"]["1"]["bluesky"]["reports"] == ["too_large", "failed"]
+    assert document["posts"]["1"]["mastodon"]["reports"] == []
+    assert "last_report" not in document["posts"]["1"]["bluesky"]
+    path = tmp_path / "state.json"
+    save(path, s)
+    assert load(path) == s
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize(("stored", "kept"), [("failed", ("failed",)), (None, ())])
+def test_an_older_last_report_becomes_a_tuple_of_one_or_none(
+    version: int, stored: str | None, kept: tuple[str, ...]
+) -> None:
+    data = as_older(valid_v3(), version)
+    data["posts"]["100"]["bluesky"]["last_report"] = stored
+    if version == 1:
+        del data["last_poll"]
+        for post in data["posts"].values():
+            del post["date"], post["blocks"]
+    assert from_json(json.dumps(data)).posts[100].bluesky.reports == kept
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_an_older_file_still_needs_its_last_report_to_be_well_formed(version: int) -> None:
+    data = as_older(valid_v3(), version)
+    data["posts"]["100"]["bluesky"]["last_report"] = 5
+    with pytest.raises(StateError, match=r"^post 100, bluesky: 'last_report' has the wrong type$"):
+        from_json(json.dumps(data))
+    data["posts"]["100"]["bluesky"].pop("last_report")
+    with pytest.raises(StateError, match=r"^post 100, bluesky: missing 'last_report'$"):
+        from_json(json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (5, r"^post 100, bluesky: 'reports' has the wrong type$"),
+        ("failed", r"^post 100, bluesky: 'reports' has the wrong type$"),
+        (None, r"^post 100, bluesky: 'reports' has the wrong type$"),
+        ([5], r"^post 100, bluesky: 'reports' must hold strings$"),
+        ([None], r"^post 100, bluesky: 'reports' must hold strings$"),
+        (["failed", True], r"^post 100, bluesky: 'reports' must hold strings$"),
+        (["failed", "failed"], r"^post 100, bluesky: 'reports' must not repeat a report$"),
+        (["failed", "refused", "failed"], r"^post 100, bluesky: 'reports' must not repeat a rep"),
+    ],
+)
+def test_malformed_reports_are_rejected_with_the_place(value: object, message: str) -> None:
+    data = valid_v3()
+    data["posts"]["100"]["bluesky"]["reports"] = value
+    with pytest.raises(StateError, match=message):
+        from_json(json.dumps(data))
+
+
+def test_a_version_3_file_needs_its_reports_and_ignores_a_last_report() -> None:
+    data = valid_v3()
+    data["posts"]["100"]["bluesky"]["last_report"] = "failed"
+    assert from_json(json.dumps(data)).posts[100].bluesky.reports == ()
+    del data["posts"]["100"]["bluesky"]["reports"]
+    with pytest.raises(StateError, match=r"^post 100, bluesky: missing 'reports'$"):
+        from_json(json.dumps(data))

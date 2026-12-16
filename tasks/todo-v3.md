@@ -108,8 +108,15 @@ A task is not briefed before its dependencies are done and reviewed.
 
 ## Phase 2: the loop and the dry run
 
-- [ ] **pictures-7: The loop with pictures** (L; split into the sizes and refusals, then the
-  album report, if the subagent finds it too big)
+- [x] **pictures-7: The loop with pictures** (L): done 2026-12-16; the loop sends a picture on the
+  first part of a post, each network on its own (size check, `load_file`, upload, post; Bluesky
+  asks `find` first), a picture alone as one part with empty text; `pictures.too_large` is the
+  pure size check (the dry run reuses it); too large and refused: the post goes without the
+  picture with a report, and with no text it is given up on that network with one report; the
+  album report per network where the picture went out; a failed load or upload is a failure of
+  the part like any other; the state keeps the kinds of report already sent (`Progress.reports`,
+  a list in the file, still version 3). Shared stand-ins in `tests/loop_rig.py`. Mutation score
+  97.7 %.
   - Depends on: pictures-2, 3, 4, 5, 6.
   - Acceptance: rules 4 and 13 to 17. The first part of a post with a picture loads the file
     from Telegram, uploads it and posts with it, on each network on its own; a post without
@@ -141,6 +148,10 @@ A task is not briefed before its dependencies are done and reviewed.
     from the instance without a token.
   - Verify: `uv run --locked pytest -q tests/test_relay_command.py`
   - Files: `src/taaada/relay/command.py`, its test file.
+  - Note: `without_picture_support` in `read.py` goes here (the loop stopped using it in
+    pictures-7); the dry run's two tests that expect a picture without text to be skipped change
+    with it. The size check is `taaada.pictures.too_large(size, limit)`; Mastodon's limits come from
+    `MastodonClient.media_limits()`, Bluesky's are `IMAGE_LIMIT` and `VIDEO_LIMIT`.
 
 ### Checkpoint: the dry run with pictures
 

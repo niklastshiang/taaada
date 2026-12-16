@@ -20,7 +20,8 @@ NETWORKS: tuple[Network, ...] = ("mastodon", "bluesky")
 STATUSES: tuple[Status, ...] = ("pending", "done", "given_up")
 VERSION = 3
 """The version written. Version 1 files (no blocks, date or last poll) and version 2 files (no
-picture, alternative text or album mark) are still read."""
+picture, alternative text or album mark; one `last_report` where version 3 has the list
+`reports`) are still read."""
 
 KINDS: tuple[BlockKind, ...] = ("paragraph", "preformatted", "quote")
 STYLE_NAMES = {style.name.lower(): style for style in Style}
@@ -41,13 +42,14 @@ class PostedPart:
 
 @dataclass(frozen=True)
 class Progress:
-    """One network's progress with one post. Times are Unix seconds. `last_report` names the
-    report sent last (the loop's own word), so each is sent once."""
+    """One network's progress with one post. Times are Unix seconds. `reports` names the kinds
+    of report already sent (the loop's own words), in the order they were sent and without
+    repeats, so each is sent once, also after a restart."""
 
     status: Status = "pending"
     parts: tuple[PostedPart, ...] = ()
     first_failure: int | None = None
-    last_report: str | None = None
+    reports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -146,9 +148,13 @@ def record_failure(state: State, message_id: int, network: Network, at: int) -> 
 
 
 def record_report(state: State, message_id: int, network: Network, report: str) -> State:
-    """Note that the report `report` was sent."""
+    """Note that a report of the kind `report` was sent; a kind already noted stays where it is."""
     progress = state.posts[message_id].progress(network)
-    return _update(state, message_id, network, replace(progress, last_report=report))
+    if report in progress.reports:
+        return state
+    return _update(
+        state, message_id, network, replace(progress, reports=(*progress.reports, report))
+    )
 
 
 def confirmable(state: State) -> tuple[int, ...]:
@@ -180,7 +186,7 @@ def _progress_to_json(progress: Progress) -> dict[str, Any]:
         "status": progress.status,
         "parts": [{"ref": part.ref, "cid": part.cid} for part in progress.parts],
         "first_failure": progress.first_failure,
-        "last_report": progress.last_report,
+        "reports": list(progress.reports),
     }
 
 
@@ -286,7 +292,21 @@ def _picture_from_json(data: object, where: str) -> Picture:
     return Picture(PictureKind(kind), file_id, width, height, size)
 
 
-def _progress_from_json(data: object, where: str) -> Progress:
+def _reports_from_json(data: object, version: int, where: str) -> tuple[str, ...]:
+    """The kinds of report sent: the list of a version-3 file, or the one `last_report` of an
+    older file (a tuple of one, or none)."""
+    if version < 3:
+        last: str | None = _get(data, "last_report", (str, type(None)), where)
+        return () if last is None else (last,)
+    stored = _get(data, "reports", (list,), where)
+    if not all(isinstance(kind, str) for kind in stored):
+        raise StateError(f"{where}: 'reports' must hold strings")
+    if len(set(stored)) != len(stored):
+        raise StateError(f"{where}: 'reports' must not repeat a report")
+    return tuple(stored)
+
+
+def _progress_from_json(data: object, version: int, where: str) -> Progress:
     status = _get(data, "status", (str,), where)
     if status not in STATUSES:
         raise StateError(f"{where}: unknown status")
@@ -301,7 +321,7 @@ def _progress_from_json(data: object, where: str) -> Progress:
         cast(Status, status),
         parts,
         _get(data, "first_failure", (int, type(None)), where),
-        _get(data, "last_report", (str, type(None)), where),
+        _reports_from_json(data, version, where),
     )
 
 
@@ -359,8 +379,8 @@ def _post_from_json(data: object, version: int, where: str) -> Post:
         picture,
         alt,
         album,
-        _progress_from_json(_get(data, "mastodon", (dict,), where), f"{where}, mastodon"),
-        _progress_from_json(_get(data, "bluesky", (dict,), where), f"{where}, bluesky"),
+        _progress_from_json(_get(data, "mastodon", (dict,), where), version, f"{where}, mastodon"),
+        _progress_from_json(_get(data, "bluesky", (dict,), where), version, f"{where}, bluesky"),
     )
 
 

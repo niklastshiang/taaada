@@ -275,8 +275,8 @@ def read(update: Mapping[str, object], channel: int | str) -> Post | Skip:
 def without_picture_support(result: Post | Skip) -> Post | Skip:
     """`result`, but a post with no blocks (a picture without text) is skipped as *no text*.
 
-    The loop and the dry run use it until they learn about pictures (SPEC-pictures.md, rules 14
-    to 19); then it goes."""
+    The loop no longer uses it (it relays a picture alone, SPEC-pictures.md, rules 14 to 17). The
+    dry run still does, until it learns about pictures (pictures-8, rule 19); then it goes."""
     if isinstance(result, Post) and not result.blocks:
         return Skip(SkipReason.NO_TEXT)
     return result

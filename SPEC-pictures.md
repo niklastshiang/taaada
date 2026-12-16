@@ -48,7 +48,8 @@ Alt: Stickler's window with a drum score
    as in version 2, and gets no report. A message with `animation` is a GIF even though it has
    a `document` too (rule 2).
 4. **An album** (`media_group_id`): the message that carries the caption is relayed with its own
-   picture, and the owner gets a report that only the first picture went out. The other
+   picture, and the owner gets a report, per network where that picture went out, that only the
+   first picture went out (rule 17). The other
    messages of the album are not relayed, as in version 2. An album without any caption is not
    relayed and gets no report (no single message stands for it; the owner rarely posts
    albums).
@@ -119,21 +120,34 @@ Alt: Stickler's window with a drum score
 15. **Refused for good.** When a network refuses the picture in a way that waiting will not
     change (a 4xx other than 429 on an upload, a video job that ends `JOB_STATE_FAILED`, a
     file Telegram will not hand out), the post goes to that network without the picture, with a
-    report. The text is never held back for the picture.
+    report. The text is never held back for the picture. A picture without text has no text to go
+    out without it: when it cannot go out on a network (rule 14 or this rule), the post is given up
+    on that network, with one report that says why the picture could not go and that nothing was
+    posted because the post has no text; nothing else is sent about it, and the other network is
+    not affected.
 16. **Not yet possible.** A network error, a timeout, a 5xx or a 429 on a load or an upload, or a
     processing time over its limit (rules 10 and 12), is a failure of the part like any other:
     retried on the schedule of SPEC-relay.md, rule 10, and given up after 24 hours, with its
     reports.
 17. **Reports** follow SPEC-relay.md, rule 11 (one per post, network and kind). New kinds: the
     picture too large, the picture refused, only the first picture of an album. Each names the
-    network, the start of the post and the reason, never a token, a file path or a raw answer.
+    network, the start of the post and the reason, never a token, a file path, a `file_id` or a
+    raw answer. A post without text is named as "the picture without text", with the start of its
+    alternative text if it has one. The album report is sent per network, once the first part has
+    gone out there with its picture; where the picture did not go out (too large, refused, or the
+    record was found on Bluesky and nothing was uploaded) there is none.
 
 ## State
 
 18. A post in the state keeps its picture as Telegram's `file_id`, the kind (photo or GIF), its
     width, height and size, the alternative text, and whether the message belongs to an album
     (for the report of rule 4; added 2026-12-15), so that a restart can load it again
-    without Telegram's update. The state's version goes to 3; a version-2 file is read as
+    without Telegram's update. For each network the state also keeps the kinds of report
+    already sent, as a list in the order they were sent (SPEC-relay.md, rule 11), so that a
+    report of one kind is not sent again after a report of another kind and a restart (added
+    2026-12-16, replacing the single `last_report`; version 3 was not deployed yet, so it stays
+    version 3, and a version-1 or version-2 file's `last_report` is read as a list of one or
+    none). The state's version goes to 3; a version-2 file is read as
     before (its posts have no picture). Release 2 refuses a version-3 file, so going back to it
     needs the state file from before the rollout.
 

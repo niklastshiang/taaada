@@ -189,3 +189,20 @@ def test_odd_picture_entries_raise_only_state_error(
         if version < 3:
             assert loaded.posts[1].picture is None
         assert from_json(to_json(loaded)) == loaded
+
+
+@FAST
+@given(reports=ODD | st.lists(st.text(max_size=4), max_size=4), version=st.sampled_from([2, 3]))
+def test_odd_reports_raise_only_state_error(reports: object, version: int) -> None:
+    document = json.loads(to_json(add_post(State(), 1, 1, date=1, blocks=[])))
+    document["version"] = version
+    progress = document["posts"]["1"]["bluesky"]
+    del progress["reports"]
+    progress["reports" if version == 3 else "last_report"] = reports
+    try:
+        loaded = from_json(json.dumps(document))
+    except StateError:
+        return
+    kept = loaded.posts[1].bluesky.reports
+    assert len(set(kept)) == len(kept)
+    assert from_json(to_json(loaded)) == loaded
