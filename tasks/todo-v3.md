@@ -160,12 +160,21 @@ A task is not briefed before its dependencies are done and reviewed.
 
 ### Checkpoint: the dry run with pictures
 
-- [ ] `scripts/check.sh full` green. By hand, on the test channel with the test bot and
+- [x] `scripts/check.sh full` green. By hand, on the test channel with the test bot and
   `taaada relay --dry-run`: a photo with an `Alt:` line, a GIF, an album and a picture
   without text, all posted by the owner from the Telegram app; the owner looks at the printed
   lines. Also looked at here: how `uploadVideo` answers a video it has seen before (Open 3) and
   whether `createRecord` refuses an image over 2,000,000 bytes (Open 4), as far as that can be
   done without a post to the owner's account; anything that needs one needs his word.
+  - Looked at on 2026-12-16, on the test channel with the test bot and `taaada relay --dry-run`,
+    posts by the owner from the Telegram app: a photo with text and an `Alt:` line (the text
+    without the line, the alternative text right); a GIF with text; a picture without text; an
+    album without any text (skipped, no report, as rule 4 says); an album with text (its text
+    and the picture that carries it; the follow-up skipped). All sizes were far below the
+    limits. Open 3 and Open 4 were not tried live, because that needs the owner's account: the
+    code follows a job that a refusal names, and the relay checks the size itself.
+    Done 2026-12-16: CI on `main` is green for `2ab253d` (run of 2026-12-16, 17 minutes), and the
+    owner agreed to go on to the release after seeing the results.
 
 ## Phase 3: release
 

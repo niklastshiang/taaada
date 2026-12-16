@@ -135,3 +135,13 @@ hangs), `ruff` 0.17.6 → 0.17.7 (2026-12-10), `hypothesis` 6.170.40 → 6.171.0
 `types-regex` stays at 2026.12.8.20261209, still the newest. Everything else was the newest
 already: httpx 0.29.0, mypy 2.4.1, pytest 9.2.0, pytest-cov 7.1.0, coverage 7.18.0, mutmut
 3.10.0, uv 0.13.14, gitleaks 8.30.1, actions/checkout v7.0.1, astral-sh/setup-uv v10.4.2.
+
+Checked again before release 3, on 2026-12-16 (PyPI and GitHub releases, read that day), no pin
+changed: uv and `uv_build` 0.13.14 → 0.13.16 (0.13.15 on 2026-12-12, 0.13.16 on 2026-12-16;
+bug fixes, enhancements and new Python builds, no security fix named in the notes) and
+`hypothesis` 6.171.0 → 6.177.0 (2026-12-16; features and bug fixes in 6.172.0 to 6.177.0, no
+security fix in the changelog). Everything else was the newest already: httpx 0.29.0, regex 2026.12.10,
+ruff 0.17.7, mypy 2.4.1, pytest 9.2.0, pytest-cov 7.1.0, coverage 7.18.0, mutmut 3.10.0,
+types-regex 2026.12.8.20261209, gitleaks 8.30.1, actions/checkout v7.0.1, astral-sh/setup-uv
+v10.4.2. Python 3.14.11 (2026-12-08) is out; the pin stays at 3.14.10, the version the server
+runs.

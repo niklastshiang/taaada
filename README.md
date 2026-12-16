@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  Latest: <a href="https://github.com/niklastshiang/taaada/releases/tag/2">Release 2: Write once, post thrice</a>
+  Latest: <a href="https://github.com/niklastshiang/taaada/releases/tag/3">Release 3: Worth a thousand characters</a>
 </p>
 
 <p align="center">
@@ -37,8 +37,8 @@
 ## `> WHAT IS THIS`
 
 **Taaada** is for one person: its owner. A public Telegram channel is to be the only place where
-he writes. Taaada has two jobs. Announcing works; relaying is built and tried on a test channel,
-and runs on the server next.
+he writes. Taaada has two jobs. Announcing works, and relaying has run on his server since
+2026-12-11.
 
 - **Relaying.** What he writes by hand in the channel also appears on his Mastodon and Bluesky
   accounts. A long text becomes a thread, not a cut-off post with a link.
@@ -73,14 +73,23 @@ Taaada talks to the three services with plain HTTP calls and no library per serv
 
 ## `> STATUS`
 
-**Release 2: relaying is built.** `taaada relay` reads the channel by long polling and posts
+**Release 3: pictures are built.** A photo or a GIF in the channel now appears on Mastodon and
+Bluesky too, under its text, with the alternative text from an `Alt:` line at the end of the
+caption (one picture per post; of an album only the first). A post whose picture is too large
+or refused goes out without it, and the bot tells the owner. The state file becomes
+version 3, which release 2 cannot read. `taaada relay --dry-run` shows the picture for each
+network; on a test channel the owner's own photo, GIF and albums were looked at on 2026-12-16.
+The server still runs release 2 until the rollout, so no picture has gone to the real accounts
+yet.
+
+**Release 2: relaying.** `taaada relay` reads the channel by long polling and posts
 each new post to Mastodon and Bluesky: a long post becomes a thread with `(1/3)` at the end of
 each part, a hidden link stays hidden on Bluesky and is written out on Mastodon, hashtags work
 on both. Forwards, edits and the bot's own posts are not relayed. When a network fails, it tries
 again for a day and tells the owner in a private message. `taaada relay --dry-run` shows what it
 would post and posts nothing; on a test channel its parts were approved by the owner. It runs
 on the owner's server since 2026-12-11, installed by the role in `infra` (`SPEC-rollout.md`) from
-the wheel each release carries.
+the wheel each release carries. Until release 3 a picture was relayed as its caption only.
 
 **Since release 1, announcing works.** A project of the owner calls Taaada's reusable workflow
 when it publishes a release. Since release 2 only the release's title and the first paragraph
@@ -118,15 +127,16 @@ jobs:
       TELEGRAM_CHANNEL: ${{ secrets.TELEGRAM_CHANNEL }}
 ```
 
-Next: version 3, pictures and GIFs with their alternative text ([`SPEC-pictures.md`](SPEC-pictures.md)).
-Version 1 is done: releases of saeksiboii, Stickler and Tiggidy Taggidy (from `v6`) appeared in
-the channel on their own, the last one on 2026-12-15.
+Next: the rollout of release 3 on the server, then one real post with a photo and one with a GIF
+([`SPEC-pictures.md`](SPEC-pictures.md)). Version 1 is done: releases of saeksiboii, Stickler
+and Tiggidy Taggidy (from `v6`) appeared in the channel on their own, the last one on
+2026-12-15.
 
 The plan, in four versions ([`SPEC.md`](SPEC.md)):
 
 - [x] **Version 1:** a release appears in the channel on its own
 - [x] **Version 2:** what the owner writes in the channel appears on Mastodon and Bluesky
-- [ ] **Version 3:** pictures are relayed too
+- [ ] **Version 3:** pictures are relayed too (built and in release 3; open until the server runs it)
 - [ ] **Version 4:** a new blog post appears in the channel on its own
 
 ---

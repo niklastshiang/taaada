@@ -252,6 +252,9 @@ To settle while building:
 4. Whether `createRecord` refuses an image embed over 2,000,000 bytes, or only the app does; the
    relay checks the size before, so either is safe.
 
+Open 3 and Open 4 were not tried live on 2026-12-16: that needs the owner's account. The code
+follows a job that a refusal names, and the relay checks the size itself.
+
 (Open 5, `media_ids` without `status`, is settled: *Settled*, 3.)
 
 ## Sources

@@ -1,6 +1,6 @@
 # Lessons
 
-Read through: 27af606 (2026-12-11)
+Read through: 2ab253d (2026-12-16)
 
 <!-- Before every release, read the commits since the one named above and look for work that
 was done twice: a fix of a fix, a check that was red for a reason seen before, a correction by
@@ -35,7 +35,8 @@ names nothing of this project is proposed to the owner for `house-rules`. -->
 - **Seen:** 2026-12-10, `df6482b`
 - **What happened:** The command-line description still said "Nothing of this exists yet" after `prepare` and `send` were built and reviewed. A review at the checkpoint found it and a subagent fixed it, with a changed test.
 - **Next time:** Each task that adds a command lists the help and the description text among its files.
-- **Became a rule:** not yet.
+- **Seen again:** 2026-12-15, `6ba5078`: the specs of version 1 were checked against the code at the end of the version and corrected where the text was outdated or imprecise; `ae35f11` (announce-release-14, a miscount in `check_part`) was found on the way.
+- **Became a rule:** 2026-12-16, CLAUDE.md ("Briefs list the texts").
 
 ## A value that must stay private was first written as a workflow input
 
@@ -83,3 +84,17 @@ names nothing of this project is proposed to the owner for `house-rules`. -->
 - **Seen:** 2026-12-11, `2094807` (Taaada) and `infra` (`6dc7f63`, the second time there after 2026-12-02)
 - **What happened:** Homebrew updated uv to 0.13.14 overnight and the exact `required-version` stopped every `uv run`, including a subagent at work.
 - **Next time:** Settled by the owner on 2026-12-11: uv is a minimum on the computer and exact only in CI (`bac97c0`, ADR 0003). Proposed for `house-rules`: a tool that the computer updates by itself is pinned as a minimum locally.
+
+## The state's format for reports was built for one report and changed in the next task
+
+- **Seen:** 2026-12-15 and 2026-12-16, `ce406da` (pictures-6), `b1f4f4a` (pictures-7)
+- **What happened:** pictures-6 gave the state one `last_report` per network. pictures-7, which sends the reports, showed that this is not enough: after a restart an album report followed by another report could be sent again. The state now keeps the kinds of report already sent (`Progress.reports`, a list in the file, still version 3), so the format of pictures-6 was reworked one task later.
+- **Next time:** When a task builds a state that a later task fills, list the cases of the later task (here: more than one kind of report per post and network, and a restart between them) in the acceptance of the state task.
+- **Became a rule:** not yet.
+
+## The time limit of the CI job was set before the mutation run had grown
+
+- **Seen:** 2026-12-16, `b1f4f4a`, fixed in `e585134`
+- **What happened:** The check job had a limit of 20 minutes from the scaffold (`7859e87`). The runs before took 11 to 17 minutes; the run of pictures-7 was cut off at 20. The tests take 13 seconds; the number of mutants grows with the code. The limit went to 40 minutes, no threshold changed.
+- **Next time:** Look at the duration of the last CI run of `full` at the start of each version, and raise the limit before a task that adds a module of the size of the relay's loop.
+- **Became a rule:** not yet.
