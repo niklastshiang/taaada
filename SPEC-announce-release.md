@@ -11,7 +11,13 @@ announce, Stickler first.
 
 It runs in GitHub Actions, in the repository of the project that has the release
 ([ADR 0001](docs/adr/0001-what-it-is-and-where-it-runs.md)). Every published release is
-announced, pre-releases included; nothing is filtered.
+announced, pre-releases included, except a minor release.
+
+**Only major releases are announced** (owner, 2026-12-29: "außer minor-Releases in Telegram – die
+nicht"; [ADR 0007](docs/adr/0007-release-numbering.md)). A tag `v<N>`, `v<N>.0` or `v<N>.0.0` is a
+major release. A tag `v<N>.<M>` or `v<N>.<M>.0` with M above 0 is a minor one: `prepare` says so
+in the log, writes no parts and asks GitHub for nothing, `send` is skipped and the run is green.
+Numbers have no leading zeros. Every other tag is announced as before.
 
 ## What a reader sees
 
@@ -125,7 +131,10 @@ jobs:
 ```
 
 It has two jobs. `prepare` has no secret. `send` declares the environment `announce`, which
-holds the token and allows release tags only, and it is the only place the token exists.
+holds the token and allows release tags only, and it is the only place the token exists. For a
+minor release `prepare` sets the output `minor` to `true` and `send` is skipped; if that output
+were lost, `send` would run and fail on the missing parts, so nothing is skipped by accident.
+A project gets a change of the workflow only when it moves its pinned commit.
 
 Only tags that begin with `v` are announced (the job's `if`; owner, 2026-12-10), so a release
 like `beat-this-final0` gives no run. The release announced is the caller's tag (`github.ref_name`): the release's own tag, or the tag
@@ -184,6 +193,8 @@ Automatic:
   as plain text.
 - A release without notes, one without a name, and a pre-release each give the first line as
   specified.
+- `v22`, `v22.0`, `v7.0.0` and `v1` are announced; `v21.1`, `v22.10` and `v7.1.0` are not, and
+  the run says so and stays green (2026-12-29).
 - `send` with a stand-in for Telegram: parts in order, the first loud and the rest silent, one
   second apart on a clock the test controls; a failure at part 2 of 3 stops, exits non-zero and
   names part 2.

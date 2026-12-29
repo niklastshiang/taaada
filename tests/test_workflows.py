@@ -209,3 +209,37 @@ def test_a_tag_has_to_be_v_and_the_version(
     done = subprocess.run(["bash", "-ec", script], env=environment, capture_output=True, text=True)
 
     assert (done.returncode == 0) == passes, done.stderr
+
+
+@pytest.mark.parametrize(("document", "minor"), [("", "true"), ("{}", "false")])
+def test_prepare_tells_send_whether_the_release_is_minor(
+    document: str, minor: str, tmp_path: Path
+) -> None:
+    (block,) = [run for run in run_texts(jobs()["prepare"]) if "announce-release prepare" in run]
+    script = textwrap.dedent(block.partition("\n")[2])
+    python = tmp_path / ".venv" / "bin" / "python"  # stands in for the command
+    python.parent.mkdir(parents=True)
+    python.write_text(f"#!/bin/sh\nprintf '%s' '{document}'\n", encoding="utf-8")
+    python.chmod(0o755)
+    output = tmp_path / "output"
+    environment = {
+        "PATH": os.environ["PATH"],
+        "GITHUB_OUTPUT": str(output),
+        "REPOSITORY": "o/r",
+        "TAG": "v7.1",
+        "PROJECT": "P",
+    }
+
+    subprocess.run(["bash", "-ec", script], cwd=tmp_path, env=environment, check=True)
+
+    written = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert written["minor"] == minor
+    assert bool(written["parts"]) == bool(document)
+    assert "      minor: ${{ steps.prepare.outputs.minor }}\n" in jobs()["prepare"]
+
+
+def test_send_is_skipped_for_a_minor_release_and_only_then() -> None:
+    """An output that got lost leaves `send` running, which then fails on the missing parts."""
+    conditions = re.findall(r"^    if: (.*)$", jobs()["send"], flags=re.MULTILINE)
+
+    assert conditions == ["needs.prepare.outputs.minor != 'true'"]

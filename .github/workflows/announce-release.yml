@@ -1,6 +1,7 @@
 # Announces a release of the calling repository on Telegram. Called from a project's workflow;
 # see SPEC-announce-release.md ("Interface", "Behaviour that keeps it safe").
-#   prepare: no secret; reads the release, renders it, checks the parts.
+#   prepare: no secret; reads the release, renders it, checks the parts. A minor release
+#            (v<major>.<minor>, minor above 0) gives no parts and send is skipped.
 #   send:    environment `announce`; the only job that holds the bot's token and the channel.
 # Both jobs run Taaada from a checkout at the commit the caller pinned, with its runtime packages
 # installed from requirements.txt by hash. No third-party action is used anywhere.
@@ -30,6 +31,7 @@ jobs:
     outputs:
       sha: ${{ steps.own-commit.outputs.sha }}
       parts: ${{ steps.prepare.outputs.parts }}
+      minor: ${{ steps.prepare.outputs.minor }}
     steps:
       - name: Learn the commit of this called workflow
         id: own-commit
@@ -86,9 +88,13 @@ jobs:
           .venv/bin/python -m taaada announce-release prepare \
             --repository="$REPOSITORY" --tag="$TAG" --project="$PROJECT" > parts.json
           echo "parts=$(base64 -w0 parts.json)" >> "$GITHUB_OUTPUT"
+          # The command wrote nothing and said why: a minor release.
+          if [[ -s parts.json ]]; then minor=false; else minor=true; fi
+          echo "minor=$minor" >> "$GITHUB_OUTPUT"
 
   send:
     needs: prepare
+    if: needs.prepare.outputs.minor != 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: announce

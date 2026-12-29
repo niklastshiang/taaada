@@ -32,8 +32,17 @@ The owner, on 2026-12-29; it replaces the plain integers in all his projects:
 - `check.yml` and `release.yml` compare the tag with `v` plus the version.
 - Whatever uses a release's number as both tag and version has to tell them apart: the role
   `taaada` in `infra` does, and has to change when the next release is installed.
-- Which releases are announced is unchanged; whether minor ones shall be is an open question
-  (`tasks/todo.md`).
+- Which releases are announced: see the addition below.
+
+## Addition, 2026-12-29: only major releases are announced
+
+Decided by the owner: "außer minor-Releases in Telegram – die nicht". Minor releases are not
+announced in his Telegram channel; only major ones are. A minor release is a tag `v<N>.<M>` or
+`v<N>.<M>.0` with M above 0; every other tag is announced as before.
+
+The decision is taken in `taaada announce-release prepare`, which the reusable workflow runs, so
+that it is unit-tested; the workflow only skips `send` when `prepare` wrote no parts. A project
+gets the rule when it moves its pinned commit.
 
 ## Sources
 

@@ -42,7 +42,7 @@ he writes. Taaada has two jobs. Announcing works, and relaying has run on his se
 
 - **Relaying.** What he writes by hand in the channel also appears on his Mastodon and Bluesky
   accounts. A long text becomes a thread, not a cut-off post with a link.
-- **Announcing.** A new release of one of his projects, or a new blog post on
+- **Announcing.** A new major release of one of his projects, or a new blog post on
   [tshia.ng](https://tshia.ng), appears in the channel on its own, and only there.
 
 People who want everything read the channel. People who follow him on Mastodon or Bluesky get
@@ -92,7 +92,8 @@ on the owner's server since 2026-12-11, installed by the role in `infra` (`SPEC-
 the wheel each release carries. Until release 3 a picture was relayed as its caption only.
 
 **Since release 1, announcing works.** A project of the owner calls Taaada's reusable workflow
-when it publishes a release. Since release 2 only the release's title and the first paragraph
+when it publishes a release. Only major releases are announced; a minor one (`v3.1`) is skipped
+(2026-12-29, [ADR 0007](docs/adr/0007-release-numbering.md)). Since release 2 only the release's title and the first paragraph
 of its notes appear in the channel, linked to the release; the rest stays on the release page.
 Säksiboii's release 5 was the first announced on its own.
 
