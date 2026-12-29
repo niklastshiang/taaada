@@ -116,8 +116,9 @@ on the private test channel before a release, and each module spec lists those c
   project and the release, links the release page and carries the whole release notes; notes
   longer than Telegram's 4096 characters become several messages. GitHub's Markdown is turned
   into what Telegram can show. Version 1 is done when Stickler and saeksiboii both
-  announce, Stickler first; `infra` does not announce. Every published release is announced:
-  the owner counts +1 with every release, so there is nothing to filter.
+  announce, Stickler first; `infra` does not announce. Every published release is announced,
+  except a minor one (owner, 2026-12-29, ADR 0007, addition: only major releases are
+  announced).
 - `relay`: settled (owner, 2026-12-10), for `SPEC-relay.md`:
   - An edit in the channel is ignored: the first version is relayed, later changes are not.
   - A post with a picture is relayed as its caption alone, until version 3; a picture without

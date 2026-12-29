@@ -276,3 +276,19 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Acceptance: that part is refused; `<pre><code class="language-…">` still counts as one.
   - Verify: `uv run --locked pytest -q tests/test_announce_release_prepare.py`
   - Files: `src/taaada/announce_release/prepare.py`, its test file.
+
+## Only major releases are announced (2026-12-29)
+
+- [x] **announce-release-15: minor releases are not announced** (S): done 2026-12-29. The owner:
+  "außer minor-Releases in Telegram – die nicht" (ADR 0007, addition). `prepare` writes no parts
+  for `v<N>.<M>` and `v<N>.<M>.0` with M above 0, and `send` is skipped.
+- [ ] **announce-release-16: the announcing projects take the new workflow** (S): each pins
+  `announce-release.yml` by full commit SHA, so it keeps announcing minor releases until its
+  `announce.yml` is moved. After this branch is merged, move the `uses:` line of Stickler,
+  Tiggidy Taggidy and saeksiboii to the commit on `main` that holds this change. Until then they
+  should not publish a minor release they do not want announced.
+  - Acceptance: the three `announce.yml` pin that commit.
+  - Verify: the next minor release of a project gives a green run with `send` skipped and no
+    message in the channel.
+  - Files: in each project, `.github/workflows/announce.yml`.
+  - Depends on: the merge of this branch; the owner's yes for each project.

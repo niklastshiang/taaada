@@ -27,7 +27,7 @@ Checked by `uv run --locked python scripts/floor_guard.py` (diff-based, exit 0 c
 | Tests | All tests pass; a hanging test prints its stack after 60 s | `uv run --locked pytest -q` | task, full |
 | Coverage | Line coverage >= 85 % of `src/taaada` and `scripts` (branch coverage is measured as well) | `uv run --locked pytest -q --cov --cov-fail-under=85` | task, full |
 | Mutation | The tests catch >= 95 % of the mutants of `src/taaada` and the two scripts `floor_guard.py` and `mutation_gate.py` (a failing test or the time limit) | `uv run --locked mutmut run`, then `scripts/mutation_gate.py --min 95` | full |
-| Version | The version is an integer and the same everywhere it appears (`pyproject.toml`, `uv.lock`, `taaada.__version__`); in CI a tag equals it | a test in the suite; a step in `.github/workflows/check.yml` | task, full |
+| Version | The version is `<major>.<minor>` (two numbers, no leading zeros, ADR 0007) and the same everywhere it appears (`pyproject.toml`, `uv.lock`, `taaada.__version__`); in CI a tag equals `v` plus the version | tests in the suite; a step in `.github/workflows/check.yml` and one in `release.yml` | task, full |
 | Secrets | No secrets in the files of the work tree; none anywhere in the git history | `gitleaks dir` over the files git knows about (task, local only); `gitleaks git . --redact --no-banner` (CI) | task (local), full (CI) |
 | Workflow | In the job of `announce-release.yml` that holds the token, only `actions/*` pinned by a full SHA, and runtime packages only with hashes from `uv.lock` | `tests/test_workflows.py` | task, full |
 

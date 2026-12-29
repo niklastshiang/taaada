@@ -25,14 +25,14 @@ jobs:
           version: "0.13.14" # the minimum in pyproject.toml; CI pins it exactly
       - name: Python and tools at the pinned versions (.python-version, uv.lock)
         run: uv sync --locked
-      - name: A tag has to be the version in the code (principle "Release numbering")
+      - name: A tag has to be v and the version in the code (principle "Release numbering")
         if: github.ref_type == 'tag'
         env:
           TAG: ${{ github.ref_name }}
         run: |
           version=$(uv run --locked python -c "import taaada; print(taaada.__version__)")
-          if [[ "$TAG" != "$version" ]]; then
-            echo "The tag is '$TAG' but the version in the code is '$version'." >&2
+          if [[ "$TAG" != "v$version" ]]; then
+            echo "The tag is '$TAG' but the version in the code is '$version': the tag has to be 'v$version'." >&2
             exit 1
           fi
       - name: Lint, types, floor guard, tests with coverage, mutation tests

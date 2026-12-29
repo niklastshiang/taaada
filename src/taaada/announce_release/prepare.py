@@ -40,6 +40,10 @@ HEADER_STRETCHES = 2
 PRERELEASE = " (pre-release)"
 MIDDLE_DOT = " · "
 
+MINOR_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.[1-9][0-9]*(?:\.0)?")
+"""The tag of a minor release (ADR 0007): `v<major>.<minor>` or `v<major>.<minor>.0` with a minor
+part above 0, numbers without leading zeros."""
+
 
 LIST_ITEM = re.compile(
     rf"(?:{re.escape(BULLET)}|{re.escape(BOX_EMPTY)}|{re.escape(BOX_CHECKED)}|\d+\. )"
@@ -49,6 +53,12 @@ LIST_ITEM = re.compile(
 
 class PartsError(Exception):
     """The announcement cannot be made, or a file of parts cannot be trusted."""
+
+
+def is_minor_release(tag: str) -> bool:
+    """Whether the tag is a minor release's, which is not announced (owner, 2026-12-29). Every
+    other tag is announced, whatever its form."""
+    return MINOR_TAG.fullmatch(tag) is not None
 
 
 def header_block(release: Release, project: str) -> Block:
@@ -230,7 +240,14 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(args: argparse.Namespace, out: TextIO | None = None) -> int:
     """The command: 0 when the parts were written, 1 with a message on standard error when
-    GitHub, the release or the file does not allow it."""
+    GitHub, the release or the file does not allow it. For a minor release it writes nothing,
+    says so on standard error and returns 0 without asking GitHub."""
+    if is_minor_release(args.tag):
+        print(
+            f"taaada: {args.tag} is a minor release; only major releases are announced",
+            file=sys.stderr,
+        )
+        return 0
     stdout = out if out is not None else sys.stdout
     try:
         client = github_client()

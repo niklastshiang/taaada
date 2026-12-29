@@ -684,3 +684,64 @@ def test_the_file_is_written_as_utf_8(monkeypatch: pytest.MonkeyPatch, tmp_path:
     target = tmp_path / "parts.json"
     cli.main([*COMMAND, "--tag", "v17", "--project", "Stickler", "--output", str(target)])
     assert used == [((), "utf-8")]
+
+
+# Only major releases are announced (owner, 2026-12-29)
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        "v22",
+        "v22.0",
+        "v7.0.0",
+        "v1",
+        "v10.0",
+        # Not of a release number's forms: announced, as every tag was before.
+        "v7.1.2",
+        "v7.0.1",
+        "v07.1",
+        "v7.01",
+        "v7.1.00",
+        "v7.1.0.0",
+        "v7.1-rc1",
+        "v7.1\n",
+        "xv7.1",
+        "7.1",
+        "version-7.1",
+        "deps-ffmpeg-9.1",
+    ],
+)
+def test_a_major_release_and_any_other_tag_is_announced(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tag: str
+) -> None:
+    seen: list[httpx.Request] = []
+    monkeypatch.setattr(prepare, "github_client", github(serving(RELEASE_17, NOTES_17, seen)))
+
+    code = cli.main([*COMMAND, "--tag", tag, "--project", "Stickler"])
+
+    captured = capsys.readouterr()
+    assert (code, captured.err) == (0, "")
+    assert parts_from_json(captured.out) == [EXPECTED_17]
+
+
+@pytest.mark.parametrize("tag", ["v21.1", "v22.10", "v7.1.0", "v0.1", "v10.2"])
+def test_a_minor_release_is_not_announced_and_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    tag: str,
+) -> None:
+    seen: list[httpx.Request] = []
+    monkeypatch.setattr(prepare, "github_client", github(serving(RELEASE_17, NOTES_17, seen)))
+    target = tmp_path / "parts.json"
+    argv = [*COMMAND, "--tag", tag, "--project", "Stickler"]
+
+    assert cli.main(argv) == 0
+    assert cli.main([*argv, "--output", str(target)]) == 0
+
+    captured = capsys.readouterr()
+    line = f"taaada: {tag} is a minor release; only major releases are announced\n"
+    assert (captured.out, captured.err) == ("", line * 2)
+    assert not target.exists()
+    assert seen == []
