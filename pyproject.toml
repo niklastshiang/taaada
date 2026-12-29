@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "taaada"
-version = "3" # plain integer: +1 with every release (principle "Release numbering")
+version = "3.0" # <major>.<minor>, the owner says which (principle "Release numbering", ADR 0007)
 description = "Relays the owner's Telegram channel posts to Mastodon and Bluesky and announces releases"
 license = "MIT"
 license-files = ["LICENSE"]

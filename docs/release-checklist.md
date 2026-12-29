@@ -1,7 +1,9 @@
 # Release checklist
 
-Releases are numbered 1, 2, 3 and so on, one more for every release, fixes included
-(`house-rules`, *Release*). The title is `Release <n>: <catcher>`.
+Releases are numbered `<major>.<minor>` (`house-rules`, *Release*; ADR 0007): a major release is one
+with a catcher worth announcing, a minor one is everything between two of them. The owner says
+which it is when the catcher is settled. The tag is `v<major>.<minor>`, the title
+`Release <major>.<minor>: <catcher>`.
 
 ## Steps, in order
 
@@ -14,9 +16,9 @@ Releases are numbered 1, 2, 3 and so on, one more for every release, fixes inclu
 5. Bump the version in `pyproject.toml` and `src/taaada/__init__.py`, then `uv lock`.
 6. `scripts/check.sh full`.
 7. README: the latest release's catcher near the top, linked to its page; the status is true.
-8. Release commit, then the tag, which equals the version (CI fails when it does not).
+8. Release commit, then the tag, `v` plus the version (CI fails when it is not).
 9. The release: Claude proposes the catcher (telling, and amusing where it fits) and the first
-   paragraph to the owner, and they settle both together; the title is `Release <n>: <catcher>`,
+   paragraph to the owner, and they settle both together; the title is `Release <major>.<minor>: <catcher>`,
    the notes open with that paragraph, and Claude writes the rest, with the AI figures filled in.
    Only the title and the first paragraph reach the channel.
 10. CI is green on the tag.

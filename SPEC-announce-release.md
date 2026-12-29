@@ -27,7 +27,7 @@ which the first line links (owner, 2026-12-10).
 
 1. The first line is the project's name, a middle dot and the release's name, in bold, linking
    to the release page. If the release has no name, its tag stands in. A pre-release adds
-   " (pre-release)". The projects name a release `Release <n>: <catcher>`, the catcher being
+   " (pre-release)". The projects name a release `Release <major>.<minor>: <catcher>`, the catcher being
    the one thing the release is about, and say it again in the first paragraph of the notes
    (owner, 2026-12-10). So the first line already carries the catcher in bold; Taaada takes the
    name as it is and does not look for a catcher or set the first paragraph apart.

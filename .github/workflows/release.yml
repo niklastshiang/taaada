@@ -23,14 +23,14 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.14" # the minimum in pyproject.toml; CI pins it exactly
-      - name: The tag has to be the version in pyproject.toml (principle "Release numbering")
+      - name: The tag has to be v and the version in pyproject.toml (principle "Release numbering")
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
           version=$(uv run --no-project python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          if [[ "$TAG" != "$version" ]]; then
-            echo "The tag is '$TAG' but the version in pyproject.toml is '$version'." >&2
+          if [[ "$TAG" != "v$version" ]]; then
+            echo "The tag is '$TAG' but the version in pyproject.toml is '$version': the tag has to be 'v$version'." >&2
             exit 1
           fi
       - name: Build the wheel and write the sums

@@ -276,3 +276,10 @@ checkpoint. Sizes: S is one or two files, M three to five.
   - Acceptance: that part is refused; `<pre><code class="language-…">` still counts as one.
   - Verify: `uv run --locked pytest -q tests/test_announce_release_prepare.py`
   - Files: `src/taaada/announce_release/prepare.py`, its test file.
+
+## Open question for the owner (2026-12-29)
+
+- Shall minor releases be announced? Today every published release with a `v` tag is (ADR 0007
+  changes only the numbering). If not, the place to switch it is the `prepare` job of the
+  reusable workflow `.github/workflows/announce-release.yml`: announce only a tag `v<digits>.0`,
+  with an optional further `.0` (the theme's form).

@@ -1,5 +1,6 @@
-"""The version is an integer and the same everywhere it appears (CONSTRAINTS.md, "Version")."""
+"""The version is <major>.<minor> and the same everywhere it appears (CONSTRAINTS.md, "Version")."""
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -13,6 +14,6 @@ def test_the_version_is_a_release_number_and_the_same_everywhere() -> None:
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     locked = [p["version"] for p in lock["package"] if p["name"] == project["name"]]
 
-    assert project["version"].isdigit()
+    assert re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", project["version"])
     assert taaada.__version__ == project["version"]
     assert locked == [project["version"]]
